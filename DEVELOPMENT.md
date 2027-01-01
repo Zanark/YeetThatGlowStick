@@ -2,7 +2,7 @@
 
 The public game is a dependency-free Canvas arcade version. It doesn't include the Unity campaign
 or use its save. `docs/` is the GitHub Pages root, with no backend, fonts or CDN assets.
-The Android wrapper serves the very same files inside an offline WebView.
+The Android wrapper serves the same web files inside an offline WebView when rebuilt.
 
 ## Run the web edition
 
@@ -14,9 +14,9 @@ Open `http://127.0.0.1:8000/`. Use a browser with ES modules, Pointer Events, Ca
 storage. If storage is blocked, the current page still tracks a temporary best. The record is
 written as soon as each new personal best lands, not just at the game-over screen.
 
-Run `node --test tests/engine.test.mjs` with Node 20 or newer. Tests follow the seeded route for
+Run `node --test tests\engine.test.mjs tests\cloud.test.mjs` with Node 20 or newer. Tests follow the seeded route for
 250 ledges, verify that a locked ledge needs a glowstick, compare the aim preview with the
-physical catch, and cover scoring, restart and storage failure.
+physical catch, and cover scoring, restart and local/cloud save failures.
 
 ### The climb
 
@@ -31,6 +31,29 @@ the same step and ends at the first contact.
 and `game.mjs` handles inputs, pause, sound and pacing. Original game art in `docs/atlas.png`
 contains eight scout walk frames, four action poses and four ledge textures. The shaft, UI
 and sound cues are procedural; there are no campaign voice or music assets in the payload.
+
+The renderer caches masonry courses, ledge art, light masks and the glowstick bloom. The
+120 Hz simulation still advances during motion, but the animation loop parks when the scene
+is still or paused. New input, an image load or a resize can wake it.
+
+## Build for YouTube Playables
+
+```powershell
+python -B playables\export.py Endless-YouTube-Playables.zip
+```
+
+Use a fresh filename. The export has `index.html` at the root and loads the official
+YouTube SDK before the game. It uses the same gameplay, YouTube cloud storage for the
+personal best, and YouTube's mute and pause controls. The Pages and Android versions
+keep their own local record. Extract the ZIP to an empty directory, serve it over HTTP,
+and load `index.html` in the [Playables Test Suite](https://developers.google.com/youtube/gaming/playables/test_suite).
+
+Use the [Developer Portal](https://www.youtube.com/playables_portal) to upload the ZIP if
+your channel has access. Select `index.html`, add the listing images separately, complete
+the IARC questionnaire, and test the portal preview on desktop, mobile web, Android and
+iOS before submitting. A local SDK test is not YouTube certification or portal approval.
+To regenerate the optional text-free listing art, run `python -B playables\make_thumbnail.py`
+with an existing output directory and Pillow installed. The artwork stays outside the game ZIP.
 
 ## Build Android
 

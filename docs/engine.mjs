@@ -150,8 +150,9 @@ export class Climb {
 
     retrieve() {
         if (this.dead || this.tube.state === "held") return false;
-        const { x, y } = this.hand();
-        if (Math.hypot(x - this.tube.x, y - this.tube.y) < 37) {
+        const hand = this.hand();
+        if (Math.hypot(hand.x - this.tube.x, hand.y - this.tube.y) < 37) {
+            Object.assign(this.tube, hand);
             this.tube.state = "held";
         } else {
             this.tube.state = "returning";

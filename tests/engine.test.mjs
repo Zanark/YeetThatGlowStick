@@ -99,6 +99,15 @@ test("the seeded route can be climbed indefinitely without unbounded level reten
     assert.deepEqual(nextLedge(run.highest).width, last.width);
 });
 
+test("recalling a nearby glowstick puts it in hand without waiting for a tick", () => {
+    const run = new Climb();
+    const hand = run.hand();
+    Object.assign(run.tube, { state: "resting", x: hand.x - 17, y: hand.y + 8 });
+    assert.ok(run.retrieve());
+    assert.equal(run.tube.state, "held");
+    assert.deepEqual({ x: run.tube.x, y: run.tube.y }, hand);
+});
+
 test("a missed ledge can end a run, and restart resets the tool and course", () => {
     const run = new Climb();
     tick(run, -1, Math.round(2 / STEP));

@@ -1,0 +1,87 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { cloudRecord, savedBest } from "../playables/cloud.mjs";
+
+function latch() {
+    let resolve;
+    let reject;
+    const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+    return { promise, resolve, reject };
+}
+
+const turn = () => new Promise(resolve => setImmediate(resolve));
+
+test("cloud saves understand older scores, ignore invalid data and never write before load", async () => {
+    assert.equal(savedBest("19"), 19);
+    assert.equal(savedBest('{"best":27,"version":1}'), 27);
+    assert.equal(savedBest('{"best":-1}'), 0);
+    assert.equal(savedBest('{"best":"20"}'), 0);
+    assert.equal(savedBest("corrupt"), 0);
+    const load = latch();
+    const writes = [];
+    const records = cloudRecord({
+        loadData: () => load.promise,
+        saveData: async data => writes.push(JSON.parse(data)),
+    });
+    const loaded = records.load();
+    records.save(8);
+    assert.deepEqual(writes, []);
+    load.resolve('{"version":1,"best":12}');
+    await loaded;
+    assert.equal(records.read(), 12);
+    assert.deepEqual(writes, []);
+    records.save(13);
+    assert.deepEqual(writes, [{ version: 1, best: 13 }]);
+});
+
+test("rapid records coalesce without writes during a host pause", async () => {
+    const ongoing = latch();
+    const writes = [];
+    const changed = [];
+    const records = cloudRecord({
+        loadData: async () => "",
+        saveData(data) {
+            writes.push(JSON.parse(data).best);
+            return writes.length === 1 ? ongoing.promise : Promise.resolve();
+        },
+    }, () => changed.push("sync"));
+    await records.load();
+    records.save(1);
+    records.save(2);
+    records.save(3);
+    records.pause();
+    ongoing.resolve();
+    await turn();
+    assert.deepEqual(writes, [1]);
+    assert.deepEqual(changed, []);
+    records.resume();
+    await turn();
+    assert.deepEqual(writes, [1, 3]);
+    assert.equal(records.persistent, true);
+});
+
+test("a failed read never authorizes a write; a failed write can retry at a pause", async () => {
+    const denied = new Error("not available");
+    const offline = cloudRecord({
+        loadData: async () => { throw denied; },
+        saveData() { assert.fail("would overwrite unknown cloud save"); },
+    });
+    await offline.load();
+    assert.equal(offline.save(3), 3);
+    assert.equal(offline.persistent, false);
+
+    let attempts = 0;
+    const records = cloudRecord({
+        loadData: async () => "",
+        async saveData() { if (++attempts === 1) throw denied; },
+    });
+    await records.load();
+    records.save(6);
+    await turn();
+    assert.equal(attempts, 1);
+    assert.equal(records.persistent, false);
+    records.pause();
+    await turn();
+    assert.equal(attempts, 2);
+    assert.equal(records.persistent, true);
+});
