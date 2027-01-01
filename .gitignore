@@ -1,0 +1,10 @@
+.env
+.env.*
+.venv/
+*.apk
+*.jks
+*.p12
+*.keystore
+*.dpapi
+__pycache__/
+out/
