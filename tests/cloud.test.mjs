@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cloudRecord, savedBest } from "../playables/cloud.mjs";
+import { chooseSkin, creditCoins, normalizeLocker } from "../docs/engine.mjs";
 
 function latch() {
     let resolve;
@@ -31,8 +32,8 @@ test("cloud saves understand older scores, ignore invalid data and never write b
     assert.equal(records.read(), 12);
     assert.deepEqual(writes, []);
     records.save(13, "easy");
-    assert.deepEqual(writes, [{ version: 3, scores: { easy: 13, normal: 0, hard: 0 },
-        settings: { volume: 70, reduceMotion: false, hints: true } }]);
+    assert.deepEqual(writes, [{ version: 4, scores: { easy: 13, normal: 0, hard: 0 },
+        settings: { volume: 70, reduceMotion: false, hints: true }, locker: normalizeLocker() }]);
 });
 
 test("rapid records coalesce without writes during a host pause", async () => {
@@ -91,6 +92,8 @@ test("a failed read never authorizes a write; a failed write can retry at a paus
     });
     await offline.load();
     assert.equal(offline.save(3), 3);
+    offline.saveLocker(creditCoins(offline.readLocker(), 3, 3));
+    assert.equal(offline.readLocker().coins, 3);
     assert.equal(offline.persistent, false);
 
     let attempts = 0;
@@ -107,4 +110,28 @@ test("a failed read never authorizes a write; a failed write can retry at a paus
     await turn();
     assert.equal(attempts, 2);
     assert.equal(records.persistent, true);
+});
+
+test("v3 cloud saves keep settings and scores while v4 persists the wardrobe", async () => {
+    const scores = { easy: 21, normal: 8, hard: 11 };
+    const settings = { volume: 35, reduceMotion: true, hints: false };
+    let stored = JSON.stringify({ version: 3, scores, settings });
+    const game = {
+        loadData: async () => stored,
+        saveData: async data => { stored = data; },
+    };
+    const records = cloudRecord(game);
+    await records.load();
+    assert.deepEqual(records.readLocker(), normalizeLocker());
+    let locker = creditCoins(records.readLocker(), 7, 5);
+    locker = chooseSkin(locker, "stick", "blue");
+    locker = chooseSkin(locker, "helmet", "mint");
+    records.saveLocker(locker);
+    await turn();
+    const again = cloudRecord(game);
+    await again.load();
+    assert.deepEqual(again.readLocker(), locker);
+    assert.deepEqual(again.readSettings(), settings);
+    assert.deepEqual(["easy", "normal", "hard"].map(mode => again.read(mode)), [21, 8, 11]);
+    assert.equal(again.readLocker().coins, 1);
 });

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BEST_KEY, Climb, STEP, hopDirection, nextLedge, pullVelocity, recordStore } from "../docs/engine.mjs";
+import { BEST_KEY, Climb, STEP, chooseSkin, creditCoins, hopDirection, nextLedge, normalizeLocker, pullVelocity, recordStore } from "../docs/engine.mjs";
 
 function tick(run, input = 0, count = 1) {
     for (let i = 0; i < count; i++) {
@@ -39,9 +39,13 @@ test("the opening gate rejects a jump until a powered throw reaches its socket",
     tick(run, 0, 150);
     assert.ok(!lock.locked);
     assert.equal(run.tube.state, "resting");
+    assert.equal(run.retrieve(), false);
+    assert.equal(run.tube.state, "resting");
     run.jump();
     tick(run, 0, 90);
     assert.equal(run.score, 3);
+    assert.equal(run.retrieve(), false, "landing at the edge is not close enough to the socket");
+    tick(run, 1, 24);
     assert.ok(run.retrieve());
     tick(run, 0, 80);
     assert.equal(run.tube.state, "held");
@@ -81,8 +85,6 @@ test("the seeded route can be climbed indefinitely without unbounded level reten
             assert.ok(run.quickToss(), `launch ${i}`);
             tick(run, 0, 128);
             assert.ok(!p.locked, `catch ${i}`);
-            assert.ok(run.retrieve(), `recall ${i}`);
-            tick(run, 0, 95);
         }
         run.jump();
         for (let frame = 0; frame < 119 && run.score < i; frame++) {
@@ -92,6 +94,7 @@ test("the seeded route can be climbed indefinitely without unbounded level reten
             tick(run, Math.max(-1, Math.min(1, error / 7)));
         }
         assert.equal(run.score, i);
+        if (run.tube.state !== "held") assert.ok(run.retrieve(), `retrieve ${i}`);
         assert.ok(!run.dead);
         assert.ok(run.platforms.length <= 15);
     }
@@ -117,14 +120,16 @@ test("tap steering reaches ledges in both directions through the difficulty cap"
                 if (target.locked) {
                     run.quickToss();
                     tick(run, 0, 140);
-                    run.retrieve();
-                    tick(run, 0, 100);
                 }
                 run.jump();
                 for (let i = 0; i < 120 && run.score < level; i++) {
                     tick(run, run.player.grounded ? 0 : hopDirection(run.player, target.x));
                 }
                 assert.equal(run.score, level, `${mode}, seed ${seed}: ledge ${level}`);
+                if (run.tube.state !== "held") {
+                    assert.ok(run.retrieve(), `${mode}, seed ${seed}: pickup ${level}`);
+                    tick(run, 0, 20);
+                }
                 tick(run, 0, 24);
             }
         }
@@ -158,10 +163,68 @@ test("difficulty changes light and charger density and never drains Easy", () =>
     for (const run of runs) tick(run, 0, 1800);
     assert.deepEqual(runs.map(run => run.charge), [100, 94, 92]);
     for (const run of runs) {
-        run.retrieve();
-        tick(run, 0, 170);
-        assert.equal(run.charge, 100, "returning with the stick to the start charger");
+        const hand = run.hand();
+        Object.assign(run.tube, { state: "resting", x: hand.x + 10, y: hand.y });
+        assert.ok(run.retrieve());
+        assert.equal(run.charge, 100, "picking up the stick at the start charger");
     }
+});
+
+test("Normal and Hard keep distant sticks in place, while Easy can recall them", () => {
+    for (const mode of ["easy", "normal", "hard"]) {
+        const run = new Climb(mode, 0);
+        const platform = run.platforms[2];
+        Object.assign(run.tube, { state: "resting", x: platform.x, y: platform.y + 4, support: platform });
+        const original = { ...run.tube };
+        assert.equal(run.retrieve(), mode === "easy");
+        tick(run, 0, 60);
+        if (mode === "easy") assert.equal(run.tube.state, "held");
+        else assert.deepEqual(run.tube, original);
+    }
+});
+
+test("lost sticks end the harder run without teleporting back", () => {
+    for (const mode of ["easy", "normal", "hard"]) {
+        const run = new Climb(mode, 0);
+        Object.assign(run.tube, { state: "flying", x: 38, y: -209, vx: 0, vy: -30 });
+        run.tick(0);
+        assert.equal(run.dead, mode !== "easy");
+        assert.equal(run.tube.state, mode === "easy" ? "returning" : "flying");
+        assert.equal(run.events.includes("lost"), mode !== "easy");
+    }
+});
+
+test("coins are sparse, can be missed, and do not pay twice after revisiting", () => {
+    const run = new Climb("normal", 123);
+    const platform = run.platforms[2];
+    assert.equal(run.coins.filter(c => c.ledge === run.platforms[1]).length, 0);
+    run.player = { ...run.player, x: platform.x - 45, y: platform.y, grounded: platform };
+    tick(run);
+    assert.equal(run.runCoins, 0);
+    tick(run, 1, 57);
+    assert.equal(run.runCoins, 3);
+    tick(run, -1, 47);
+    assert.equal(run.runCoins, 3);
+    run.restart();
+    assert.equal(run.runCoins, 0);
+});
+
+test("skins spend only earned coins; owned choices equip free and survive local reload", () => {
+    const values = new Map();
+    const access = () => ({ getItem: k => values.get(k) ?? null, setItem: (k, v) => values.set(k, v) });
+    let locker = normalizeLocker({ coins: -8, equipped: { helmet: "rust" } });
+    assert.equal(locker.equipped.helmet, "standard");
+    assert.equal(chooseSkin(locker, "helmet", "mint"), null);
+    locker = creditCoins(locker, 6, 5);
+    locker = chooseSkin(locker, "helmet", "mint");
+    locker = chooseSkin(locker, "stick", "blue");
+    assert.equal(locker.coins, 0);
+    locker = chooseSkin(locker, "helmet", "standard");
+    locker = chooseSkin(locker, "helmet", "mint");
+    assert.equal(locker.coins, 0);
+    recordStore(access).saveLocker(locker);
+    assert.deepEqual(recordStore(access).readLocker(), locker);
+    assert.equal(creditCoins(locker, 1, 1).best, 5);
 });
 
 test("a powerless throw cannot open the socket even on the exact catch trajectory", () => {

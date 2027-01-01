@@ -32,17 +32,26 @@ moving contact point when it crosses the ledge height. The first rail is ledge 4
 and Hard; Easy first introduces one at ledge 8. Hard rails are narrower, faster, and more
 frequent. Locks and chargers stay fixed. Route bounds leave room for sideways travel at landing.
 The pull preview uses the rail's predicted position on each tick and ends at first contact.
+On Normal and Hard the resting glowstick stays where it landed until picked up nearby.
+If it falls out of reach below the shaft or gets left behind when its platform retires, the run ends.
+Easy still supports remote recall.
 
 `engine.mjs` owns rules and storage, `view.mjs` paints the game with the transferable light,
 and `game.mjs` handles inputs, pause, sound and pacing. Original game art in `docs/atlas.png`
 contains eight scout walk frames, four action poses and four ledge textures. The shaft, UI
 and sound cues are procedural; there are no campaign voice or music assets in the payload.
 Touch and mouse use the same pointer controls: tap a destination to steer a jump, pull back
-to aim a throw, and drag again to recall. In play the HUD has only ledges, best and (where
-charge is limited) a small percentage. The title screen always starts on Normal. Only the
+to aim a throw, and tap the stick or drag again to retrieve it. In play the HUD shows ledges,
+best, coins after the first pickup, and a percentage if charge is limited. The title screen always starts on Normal. Only the
 main menu can change difficulty; retry preserves the active difficulty. Settings persist
 independently from difficulty and scores. The previous unlimited-charge record is kept under
-Easy, separate from Normal and Hard. Prior v2 cloud records migrate with their scores intact.
+Easy, separate from Normal and Hard. Earlier cloud records migrate with scores and settings intact.
+
+Coins appear on selected ledges, including an introductory row at ledge 2. Later rows sit off-center
+and move with their rail. A coin can only be picked up once in a run; it is immediately added to
+the wallet, including on a later failed run. The Locker tracks the best single-run haul and uses
+earned coins to unlock and equip cosmetics. Skins never affect light radius, charge or physics.
+Cloud save v4 carries the wallet, unlocks and selections alongside existing records and settings.
 
 | Difficulty | Route lamps | Glowstick | Chargers |
 | --- | --- | --- | --- |
@@ -50,7 +59,7 @@ Easy, separate from Normal and Hard. Prior v2 cloud records migrate with their s
 | Normal | Every 8 ledges | 5% per throw, 1% per 15 active seconds | Every 6 ledges |
 | Hard | Every 11 ledges | 6% per throw, 2% per 15 active seconds | Every 12 ledges |
 
-Idle, aim and pause don't consume charge even while a visible rail moves. Landing with the stick (or recalling it there)
+Idle, aim and pause don't consume charge even while a visible rail moves. Landing with the stick (or picking it up there)
 refills a green charger. A powered throw is still required to open a lock. The white contact
 edge uses the platform's lighting: it appears only on landable surfaces within light.
 

@@ -1,14 +1,49 @@
-import { DIFFICULTIES, WIDTH } from "./engine.mjs";
+import { DIFFICULTIES, SKINS, WIDTH } from "./engine.mjs";
 
 const trim = ["#79d9b6", "#cac2ed", "#e99973", "#99cdf5"];
 const stone = ["#54706b", "#67648a", "#8a685c", "#567998"];
 const positions = [0, 5, 5, 0];
 const spans = [48, 40, 42, 42];
+const helmetColors = [0xb96b49, 0xde7e3b, 0xfebb1f, 0xfedb3a, 0xffad13, 0xfff052];
+const helmetRows = [12, 10, 9, 10, 12, 10, 9, 10, 12, 8, 8, 12];
 
 function atlas() {
     const image = new Image();
     image.src = new URL("./atlas.png", import.meta.url).href;
     return image;
+}
+
+function scoutPalettes(art) {
+    const variants = new Map();
+    return id => {
+        if (id === "standard" || !art.naturalWidth) return art;
+        if (variants.has(id)) return variants.get(id);
+        const palette = SKINS.helmet.find(skin => skin.id === id)?.palette;
+        if (!palette) return art;
+        const sprite = document.createElement("canvas");
+        sprite.width = 384;
+        sprite.height = 32;
+        const ctx = sprite.getContext("2d");
+        ctx.drawImage(art, 0, 0);
+        const image = ctx.getImageData(0, 0, 384, 32);
+        const { data } = image;
+        for (let x = 0; x < 384; x++) {
+            const first = helmetRows[Math.floor(x / 32)];
+            for (let y = first; y < first + 9; y++) {
+                const i = (y * 384 + x) * 4;
+                if (!data[i + 3]) continue;
+                const color = helmetColors.indexOf((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+                if (color < 0) continue;
+                const next = palette[color];
+                data[i] = next >> 16;
+                data[i + 1] = next >> 8 & 255;
+                data[i + 2] = next & 255;
+            }
+        }
+        ctx.putImageData(image, 0, 0);
+        variants.set(id, sprite);
+        return sprite;
+    };
 }
 
 const letters = {
@@ -59,6 +94,7 @@ export function titleView(canvas, wordmark, invalidate) {
     const paint = backdrop.getContext("2d");
     paintWordmark(wordmark);
     const art = atlas();
+    const scoutSprite = scoutPalettes(art);
     art.addEventListener("load", () => invalidate());
     const w = canvas.width;
     const h = canvas.height;
@@ -75,14 +111,20 @@ export function titleView(canvas, wordmark, invalidate) {
     const halo = document.createElement("canvas");
     halo.width = halo.height = 128;
     const light = halo.getContext("2d");
-    for (const [r, color] of [[62, "#235e4522"], [51, "#39866429"], [40, "#458f6536"], [26, "#70b7833f"], [12, "#9af0b84a"]]) {
-        light.fillStyle = color;
-        light.beginPath();
-        light.ellipse(64, 64, r, r * .81, 0, 0, 2 * Math.PI);
-        light.fill();
-    }
+    let lastStick;
 
-    function draw(seconds) {
+    function draw(seconds, equipped = { helmet: "standard", stick: "standard" }) {
+        const stick = SKINS.stick.find(item => item.id === equipped.stick) ?? SKINS.stick[0];
+        if (lastStick !== stick.id) {
+            light.clearRect(0, 0, 128, 128);
+            for (const [r, alpha] of [[62, "14"], [51, "17"], [40, "20"], [26, "28"], [12, "36"]]) {
+                light.fillStyle = stick.halo + alpha;
+                light.beginPath();
+                light.ellipse(64, 64, r, r * .81, 0, 0, 2 * Math.PI);
+                light.fill();
+            }
+            lastStick = stick.id;
+        }
         const t = seconds % 4.8;
         const progress = (start, end) => Math.max(0, Math.min(1, (t - start) / (end - start)));
         const jump = progress(2, 2.94);
@@ -96,6 +138,7 @@ export function titleView(canvas, wordmark, invalidate) {
         const ty = 124 - 36 * (flight - camera) - 37 * Math.sin(Math.PI * flight);
         context.imageSmoothingEnabled = false;
         context.drawImage(backdrop, 0, 0);
+        context.drawImage(halo, Math.round(tx - 64), Math.round(ty - 64));
         context.fillStyle = "#071015";
         context.fillRect(w - 31, 0, 7, h);
         context.fillStyle = "#33464a";
@@ -109,15 +152,15 @@ export function titleView(canvas, wordmark, invalidate) {
                 context.fillRect(lx, ly, 96, 1);
             }
             const frame = lift > .025 ? (jump < .46 ? 9 : 10) : t > .6 && t < .84 ? 11 : 8;
-            context.drawImage(art, frame * 32, 0, 32, 32, Math.round(x - 44), Math.round(y - (frame === 8 || frame === 11 ? 77 : 71)), 88, 88);
+            context.drawImage(scoutSprite(equipped.helmet), frame * 32, 0, 32, 32,
+                Math.round(x - 44), Math.round(y - (frame === 8 || frame === 11 ? 77 : 71)), 88, 88);
         }
-        context.drawImage(halo, Math.round(tx - 64), Math.round(ty - 64));
         context.save();
         context.translate(Math.round(tx), Math.round(ty));
         context.rotate(-.9 + flight * 2 * Math.PI);
-        context.fillStyle = "#62dd92";
+        context.fillStyle = stick.halo;
         context.fillRect(-2, -10, 4, 20);
-        context.fillStyle = "#dcffdb";
+        context.fillStyle = stick.core;
         context.fillRect(-1, -8, 2, 16);
         context.restore();
     }
@@ -131,6 +174,7 @@ export function view(canvas, invalidate = () => {}) {
     const masonry = document.createElement("canvas");
     const wallpaper = masonry.getContext("2d", { alpha: false });
     const art = atlas();
+    const scoutSprite = scoutPalettes(art);
     let height = 560;
     let bottom = -160;
     let tilesBottom = NaN;
@@ -156,17 +200,38 @@ export function view(canvas, invalidate = () => {}) {
     const thrownLight = makeLight(183);
     const routeLights = Object.fromEntries(Object.entries(DIFFICULTIES)
         .map(([key, balance]) => [key, makeLight(balance.lampRadius, 0.78)]));
-    const tubeSprite = document.createElement("canvas");
-    tubeSprite.width = 60;
-    tubeSprite.height = 48;
-    const tubePaint = tubeSprite.getContext("2d");
-    tubePaint.shadowColor = "#62ef9f";
-    tubePaint.shadowBlur = 14;
-    tubePaint.fillStyle = "#a8f7b2";
-    tubePaint.fillRect(21, 22, 18, 4);
-    tubePaint.shadowBlur = 0;
-    tubePaint.fillStyle = "#eaffee";
-    tubePaint.fillRect(23, 23, 14, 2);
+    const tubeSprites = new Map();
+    function tubeSprite(id) {
+        if (tubeSprites.has(id)) return tubeSprites.get(id);
+        const skin = SKINS.stick.find(item => item.id === id) ?? SKINS.stick[0];
+        const sprite = document.createElement("canvas");
+        sprite.width = 60;
+        sprite.height = 48;
+        const ctx = sprite.getContext("2d");
+        ctx.shadowColor = skin.halo;
+        ctx.shadowBlur = 14;
+        ctx.fillStyle = skin.color;
+        ctx.fillRect(21, 22, 18, 4);
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = skin.core;
+        ctx.fillRect(23, 23, 14, 2);
+        tubeSprites.set(id, sprite);
+        return sprite;
+    }
+    const coinSprite = document.createElement("canvas");
+    coinSprite.width = 10;
+    coinSprite.height = 12;
+    const coinPaint = coinSprite.getContext("2d");
+    coinPaint.fillStyle = "#844425";
+    coinPaint.fillRect(2, 0, 6, 12);
+    coinPaint.fillRect(0, 2, 10, 8);
+    coinPaint.fillStyle = "#ffd17b";
+    coinPaint.fillRect(2, 1, 6, 10);
+    coinPaint.fillRect(1, 3, 8, 6);
+    coinPaint.fillStyle = "#e59142";
+    coinPaint.fillRect(3, 3, 4, 6);
+    coinPaint.fillStyle = "#fff0ad";
+    coinPaint.fillRect(3, 3, 2, 4);
 
     function resize() {
         const rect = canvas.getBoundingClientRect();
@@ -307,7 +372,7 @@ export function view(canvas, invalidate = () => {}) {
         return image;
     }
 
-    function scout(g, aiming, time) {
+    function scout(g, aiming, time, helmet) {
         const p = g.player;
         const x = Math.round(p.x);
         const y = Math.round(screen(p.y));
@@ -317,7 +382,7 @@ export function view(canvas, invalidate = () => {}) {
             context.save();
             context.translate(x, y);
             context.scale(p.face, 1);
-            context.drawImage(art, frame * 32, 0, 32, 32, -21, -35, 42, 42);
+            context.drawImage(scoutSprite(helmet), frame * 32, 0, 32, 32, -21, -35, 42, 42);
             context.restore();
         } else {
             line(context, x - 10, y - 24, 20, 21, "#84999a");
@@ -329,11 +394,11 @@ export function view(canvas, invalidate = () => {}) {
     }
 
     function lampPoint(p) {
-        return [Math.round(p.x + Math.min(p.width * 0.35, 45) * (p.level % 2 ? 1 : -1)),
+        return [Math.round((p.motion?.center ?? p.x) + Math.min(p.width * 0.35, 45) * (p.level % 2 ? 1 : -1)),
             Math.round(screen(p.y + 35))];
     }
 
-    function overlayLight(g) {
+    function overlayLight(g, stick) {
         const tool = g.tube;
         const stickLight = tool.state === "held" ? heldLight : thrownLight;
         const lamp = routeLights[g.difficulty];
@@ -365,11 +430,11 @@ export function view(canvas, invalidate = () => {}) {
         context.save();
         context.translate(tool.x, y);
         context.rotate(tool.state === "flying" ? -Math.atan2(tool.vy, tool.vx) : tool.state === "held" ? -0.95 * g.player.face : 0);
-        context.drawImage(tubeSprite, -30, -24);
+        context.drawImage(tubeSprite(stick), -30, -24);
         context.restore();
     }
 
-    function draw(g, preview, time, dt, instant) {
+    function draw(g, preview, time, dt, instant, equipped = { helmet: "standard", stick: "standard" }) {
         if (layoutDirty) {
             resize();
             instant = true;
@@ -379,8 +444,14 @@ export function view(canvas, invalidate = () => {}) {
             bottom + (desired - bottom) * Math.min(1, dt * 10);
         bricks();
         for (const p of g.platforms) deck(p, g.hasCharger(p));
-        scout(g, preview !== null, time);
-        overlayLight(g);
+        for (const coin of g.coins) {
+            const y = Math.round(screen(coin.ledge.y + 17));
+            if (!coin.collected && y > -6 && y < height + 6) {
+                context.drawImage(coinSprite, Math.round(coin.ledge.x + coin.offset) - 5, y - 6);
+            }
+        }
+        scout(g, preview !== null, time, equipped.helmet);
+        overlayLight(g, equipped.stick);
         if (preview) {
             for (const p of preview.points) {
                 line(context, p.x - 1, screen(p.y) - 1, 3, 3, "#a2ddcc");

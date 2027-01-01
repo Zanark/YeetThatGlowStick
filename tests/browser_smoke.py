@@ -108,20 +108,24 @@ def press(page, selector, touch=False):
     item.tap() if touch else item.click()
 
 
-def jump(page, x, rise, touch):
+def canvas_input(page, x, rise, touch):
     canvas = page.locator("#game")
-    if not touch:
-        page.keyboard.press("Space")
-        return
     box = canvas.bounding_box()
     width, height = canvas.evaluate("c => [c.width, c.height]")
     segment = 0.24 if height < 180 else 0.34
-    canvas.tap(
+    (canvas.tap if touch else canvas.click)(
         position={
             "x": box["width"] * x / width,
             "y": box["height"] * (1 - segment - rise / height),
         }
     )
+
+
+def jump(page, x, rise, touch):
+    if touch:
+        canvas_input(page, x, rise, True)
+    else:
+        page.keyboard.press("Space")
 
 
 def opening(page, touch=False, lock=True):
@@ -134,6 +138,7 @@ def opening(page, touch=False, lock=True):
     jump(page, 181, 72, touch)
     expect(page.locator("#score")).to_have_text("2")
     page.wait_for_timeout(820)
+    expect(page.locator("#run-coins")).to_have_text("2")
     if touch:
         jump(page, 248, 86, True)
     else:
@@ -240,6 +245,120 @@ def check_rail_timing(page):
     expect(page.locator("#best")).to_have_text("4")
 
 
+def check_locker(page, touch=False):
+    press(page, "#open-locker", touch)
+    expect(page.locator("#wallet")).to_have_text("2")
+    expect(page.locator("#coin-best")).to_have_text("2")
+    expect(page.locator('[data-skin="mint"]')).to_have_attribute(
+        "aria-disabled", "true"
+    )
+    press(page, "#locker-back", touch)
+    choose(page, "easy", touch)
+    press(page, "#start-run", touch)
+    opening(page, touch)
+    press(page, "#score-readout", touch)
+    press(page, "#back-to-menu", touch)
+    press(page, "#end-run", touch)
+    press(page, "#open-locker", touch)
+    expect(page.locator("#wallet")).to_have_text("4")
+    expect(page.locator('[data-skin="rust"]')).to_have_attribute(
+        "aria-disabled", "true"
+    )
+    press(page, '[data-skin="mint"]', touch)
+    expect(page.locator('[data-skin="mint"]')).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#wallet")).to_have_text("1")
+    press(page, "#locker-back", touch)
+    choose(page, "easy", touch)
+    press(page, "#start-run", touch)
+    opening(page, touch)
+    expect(page.locator("#run-coins")).to_have_text("2")
+    press(page, "#score-readout", touch)
+    press(page, "#back-to-menu", touch)
+    press(page, "#end-run", touch)
+    press(page, "#open-locker", touch)
+    press(page, "#stick-tab", touch)
+    press(page, '[data-skin="blue"]', touch)
+    expect(page.locator("#wallet")).to_have_text("0")
+    expect(page.locator('[data-skin="blue"]')).to_have_attribute("aria-pressed", "true")
+    page.wait_for_function(
+        """() => {
+        const channels = document.querySelector('#title-art').getContext('2d').getImageData(300, 90, 126, 60).data;
+        let helmet = false, stick = false;
+        for (let i = 0; i < channels.length; i += 4) {
+            const [r,g,b] = channels.slice(i,i+3);
+            helmet ||= r === 178 && g === 235 && b === 214 || r === 107 && g === 201 && b === 166;
+            stick ||= r === 230 && g === 244 && b === 255;
+        }
+        return helmet && stick;
+    }""",
+        timeout=4000,
+    )
+    page.reload(wait_until="load")
+    default_menu(page)
+    press(page, "#open-locker", touch)
+    expect(page.locator('[data-skin="mint"]')).to_have_attribute("aria-pressed", "true")
+    press(page, "#stick-tab", touch)
+    expect(page.locator('[data-skin="blue"]')).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#wallet")).to_have_text("0")
+    press(page, "#locker-back", touch)
+
+
+def check_pickup(page, touch=False):
+    choose(page, "normal", touch)
+    press(page, "#start-run", touch)
+    jump(page, 121, 71, touch)
+    expect(page.locator("#score")).to_have_text("1")
+    page.wait_for_timeout(820)
+    jump(page, 181, 72, touch)
+    expect(page.locator("#score")).to_have_text("2")
+    page.wait_for_timeout(820)
+    if touch:
+        canvas_input(page, 248, 86, True)
+    else:
+        page.keyboard.press("KeyX")
+    page.wait_for_timeout(900)
+    canvas = page.locator("#game")
+    blue_core = """(c, [y, x, above, width, height]) => {
+        const h=c.height; const row=Math.round(h*.66-y);
+        const pixels=c.getContext('2d').getImageData(x,row-above,width,height).data;
+        for (let i=0; i<pixels.length; i+=4) {
+            if (pixels[i]===230 && pixels[i+1]===244 && pixels[i+2]===255) return true;
+        }
+        return false;
+    }"""
+    remote_socket = [87, 239, 2, 18, 5]
+    nearby_socket = [13, 239, 2, 18, 5]
+    held_area = [13, 238, 21, 50, 17]
+    assert canvas.evaluate(blue_core, remote_socket)
+    if touch:
+        canvas_input(page, 248, 87, True)
+    else:
+        page.keyboard.press("KeyE")
+    page.wait_for_timeout(420)
+    assert canvas.evaluate(blue_core, remote_socket), (
+        "pickup from below moved the resting glowstick"
+    )
+    if not touch:
+        page.keyboard.down("KeyD")
+        page.wait_for_timeout(240)
+        page.keyboard.up("KeyD")
+    jump(page, 248, 28, touch)
+    expect(page.locator("#score")).to_have_text("3")
+    page.wait_for_timeout(800)
+    assert canvas.evaluate(blue_core, nearby_socket)
+    if touch:
+        canvas_input(page, 248, 13, True)
+    else:
+        page.keyboard.press("KeyE")
+    page.wait_for_timeout(150)
+    assert not canvas.evaluate(blue_core, nearby_socket) and canvas.evaluate(
+        blue_core, held_area
+    ), "the nearby pickup did not move the glowstick into hand"
+    press(page, "#score-readout", touch)
+    press(page, "#back-to-menu", touch)
+    press(page, "#end-run", touch)
+
+
 def pages(browser, url):
     for touch, viewport in ((False, (1000, 720)), (True, (390, 720))):
         context = browser.new_context(
@@ -284,6 +403,8 @@ def pages(browser, url):
         press(page, "#settings-back", touch)
         choose(page, "easy", touch)
         expect(page.locator("#menu-best")).to_have_text("3")
+        check_locker(page, touch)
+        check_pickup(page, touch)
         if touch:
             check_rail_timing(page)
         assert not errors and not outside, (errors, outside)
@@ -291,7 +412,7 @@ def pages(browser, url):
             "Pages",
             viewport,
             "touch" if touch else "keyboard",
-            "settings, audio, run menu, lock and save reload passed",
+            "settings, nearby pickup, coins, skins and save reload passed",
             flush=True,
         )
         context.close()
@@ -369,7 +490,9 @@ def playables_mock(browser, zip_file, proof=None):
             "endlessHost.saved.some(s => s.settings.reduceMotion && !s.settings.hints)"
         )
         if saved_score == 3:
-            page.wait_for_function("endlessHost.saved.some(s => s.scores.easy === 3)")
+            page.wait_for_function(
+                "endlessHost.saved.some(s => s.scores.easy === 3 && s.locker.coins === 2)"
+            )
         page.evaluate("endlessHost.calls.pause(); window.parked = endlessHost.draws")
         page.set_viewport_size({"width": height, "height": width})
         page.wait_for_timeout(300)
@@ -412,12 +535,34 @@ def official(browser, zip_file, proof=None):
     )
     assert sdk["active"], sdk
     frame.locator("#start-run").click()
-    page.keyboard.press("Space")
-    expect(frame.locator("#score")).to_have_text("1")
+    for attempt in range(2):
+        canvas_input(frame, 121, 71, False)
+        expect(frame.locator("#score")).to_have_text("1")
+        page.wait_for_timeout(820)
+        canvas_input(frame, 181, 72, False)
+        expect(frame.locator("#score")).to_have_text("2")
+        expect(frame.locator("#run-coins")).to_have_text("2")
+        frame.locator("#score-readout").click()
+        frame.locator("#back-to-menu").click()
+        frame.locator("#end-run").click()
+        if attempt == 0:
+            frame.locator("#start-run").click()
+    frame.locator("#open-locker").click()
+    frame.locator('[data-skin="mint"]').click()
+    expect(frame.locator('[data-skin="mint"]')).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(frame.locator("#wallet")).to_have_text("1")
     expected = {
-        "version": 3,
-        "scores": {"easy": 0, "normal": 1, "hard": 0},
+        "version": 4,
+        "scores": {"easy": 0, "normal": 2, "hard": 0},
         "settings": {"volume": 70, "reduceMotion": False, "hints": True},
+        "locker": {
+            "coins": 1,
+            "best": 2,
+            "unlocked": {"helmet": ["standard", "mint"], "stick": ["standard"]},
+            "equipped": {"helmet": "mint", "stick": "standard"},
+        },
     }
     lines = {
         "load": "Load time of ",
@@ -445,12 +590,17 @@ def official(browser, zip_file, proof=None):
     expect(frame.locator("#game")).to_be_attached(timeout=30000)
     expect(frame.locator("#playables-loading")).to_be_hidden(timeout=30000)
     default_menu(frame)
-    expect(frame.locator("#menu-best")).to_have_text("1")
+    expect(frame.locator("#menu-best")).to_have_text("2")
+    frame.locator("#open-locker").click()
+    expect(frame.locator('[data-skin="mint"]')).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(frame.locator("#coin-best")).to_have_text("2")
     assert not errors, errors
     print(
         "Official SDK",
         sdk["version"],
-        "host pause, mute, Normal on launch, and cloud reload passed",
+        "host pause, mute, coin banking, equipped helmet and cloud reload passed",
         flush=True,
     )
     context.close()

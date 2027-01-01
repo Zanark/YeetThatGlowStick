@@ -2,7 +2,22 @@ export const WIDTH = 384;
 export const STEP = 1 / 120;
 export const BEST_KEY = "yeetthatglowstick.endless.best.v1";
 const SETTINGS_KEY = "yeetthatglowstick.endless.settings.v1";
+const LOCKER_KEY = "yeetthatglowstick.endless.locker.v1";
 export const DEFAULT_SETTINGS = Object.freeze({ volume: 70, reduceMotion: false, hints: true });
+export const SKINS = {
+    helmet: [
+        { id: "standard", name: "Worklight", price: 0, color: "#ffb52a" },
+        { id: "mint", name: "Sea Glass", price: 3, color: "#6bc9a6", palette: [0x3f7366, 0x509b80, 0x8bdec0, 0xb2ebd6, 0x6bc9a6, 0xd6f5df] },
+        { id: "violet", name: "Night Shift", price: 7, color: "#a58eda", palette: [0x57476b, 0x77649c, 0xc2b0eb, 0xd4c5f7, 0xa58eda, 0xeae0ff] },
+        { id: "rust", name: "Red Iron", price: 12, color: "#dc7959", palette: [0x713c32, 0xa5523c, 0xf09b77, 0xffb690, 0xdc7959, 0xffddbb] },
+    ],
+    stick: [
+        { id: "standard", name: "Signal Green", price: 0, color: "#a8f7b2", halo: "#62ef9f", core: "#eaffee" },
+        { id: "blue", name: "Cold Wire", price: 3, color: "#8acaff", halo: "#61a7ff", core: "#e6f4ff" },
+        { id: "amber", name: "Pilot Flame", price: 7, color: "#ffbe72", halo: "#f69343", core: "#fff0d8" },
+        { id: "rose", name: "Rose Neon", price: 12, color: "#f59bc7", halo: "#ee71aa", core: "#ffebf6" },
+    ],
+};
 export const DIFFICULTIES = Object.freeze({
     easy: Object.freeze({ lampEvery: 5, lampRadius: 125, chargeEvery: 0, throwCost: 0, passiveCost: 0,
         firstRail: 8, railChance: 0.19, railTravel: 28, railPeriod: 3.9, railWidth: 105 }),
@@ -20,6 +35,7 @@ const GRAVITY = 1780;
 const JUMP = 626;
 const TUBE_GRAVITY = 920;
 const BRAKE = 3100;
+const PICKUP_RADIUS = 37;
 const opening = [
     { x: 121, y: 71, width: 172, locked: false, style: 2 },
     { x: 181, y: 143, width: 167, locked: false, style: 1 },
@@ -77,9 +93,45 @@ export function normalizeSettings(data) {
     };
 }
 
+function count(value) {
+    return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+export function normalizeLocker(data) {
+    const unlocked = {};
+    const equipped = {};
+    for (const [slot, skins] of Object.entries(SKINS)) {
+        unlocked[slot] = skins.filter(skin => skin.price === 0 ||
+            (Array.isArray(data?.unlocked?.[slot]) && data.unlocked[slot].includes(skin.id))).map(skin => skin.id);
+        equipped[slot] = unlocked[slot].includes(data?.equipped?.[slot]) ? data.equipped[slot] : "standard";
+    }
+    return { coins: count(data?.coins), best: count(data?.best), unlocked, equipped };
+}
+
+export function chooseSkin(locker, slot, id) {
+    if (!Object.prototype.hasOwnProperty.call(SKINS, slot)) return null;
+    const skin = SKINS[slot].find(item => item.id === id);
+    if (!skin || locker.equipped[slot] === id) return null;
+    const next = normalizeLocker(locker);
+    if (!next.unlocked[slot].includes(id)) {
+        if (next.coins < skin.price) return null;
+        next.coins -= skin.price;
+        next.unlocked[slot].push(id);
+    }
+    next.equipped[slot] = id;
+    return next;
+}
+
+export function creditCoins(locker, earned, runCoins) {
+    return { ...locker, coins: Math.min(Number.MAX_SAFE_INTEGER, locker.coins + count(earned)),
+        best: Math.max(locker.best, count(runCoins)) };
+}
+
 export function recordStore(storage) {
     const memory = { easy: 0, normal: 0, hard: 0 };
     let settings = { ...DEFAULT_SETTINGS };
+    let locker = normalizeLocker();
+    let savedLocker = "";
     let persistent = true;
     const keyOf = mode => mode === "easy" ? BEST_KEY : `${BEST_KEY}.${mode}`;
     function read(mode = "easy") {
@@ -124,6 +176,25 @@ export function recordStore(storage) {
             settings = normalizeSettings(next);
             try { storage().setItem(SETTINGS_KEY, JSON.stringify(settings)); }
             catch { persistent = false; }
+        },
+        readLocker() {
+            try {
+                const data = storage().getItem(LOCKER_KEY);
+                if (data !== savedLocker) {
+                    try { locker = normalizeLocker(JSON.parse(data)); }
+                    catch { locker = normalizeLocker(); }
+                    savedLocker = data;
+                }
+            } catch { persistent = false; }
+            return normalizeLocker(locker);
+        },
+        saveLocker(next) {
+            locker = normalizeLocker(next);
+            try {
+                const data = JSON.stringify(locker);
+                storage().setItem(LOCKER_KEY, data);
+                savedLocker = data;
+            } catch { persistent = false; }
         },
         get persistent() { return persistent; },
     };
@@ -182,6 +253,8 @@ export class Climb {
         this.charge = 100;
         this.drainTicks = 0;
         this.ticks = 0;
+        this.runCoins = 0;
+        this.coins = [];
         const floor = { level: 0, x: 192, y: 0, width: 202, locked: false, style: 0 };
         this.platforms = [floor];
         this.player = { x: 192, y: 0, vx: 0, vy: 0, face: 1, grounded: floor, coyote: 0, buffer: 0 };
@@ -195,10 +268,25 @@ export class Climb {
     fill() {
         const current = this.highest.level;
         while (this.platforms[0].level < current - 5) this.platforms.shift();
+        this.coins = this.coins.filter(coin => coin.ledge.level >= current - 5 && !coin.collected);
         while (this.platforms.at(-1).level < current + 9) {
             const ledge = nextLedge(this.platforms.at(-1), this.seed, this.difficulty);
             ledge.x = ledgeX(ledge, this.ticks);
             this.platforms.push(ledge);
+            this.placeCoins(ledge);
+        }
+    }
+
+    placeCoins(ledge) {
+        const level = ledge.level;
+        if (level === 2) {
+            for (const offset of [-16, 0, 16]) this.coins.push({ ledge, offset });
+            return;
+        }
+        if (level < 5 || ledge.locked || this.hasCharger(ledge) || level % 4 !== 2 + (this.seed & 1)) return;
+        const side = noise(level, 233, this.seed) < .5 ? -1 : 1;
+        for (let i = 0; i < 3; i++) {
+            this.coins.push({ ledge, offset: side * (ledge.width / 2 - 11 - 13 * i) });
         }
     }
 
@@ -207,6 +295,13 @@ export class Climb {
     get hasPower() { return this.charge > 0; }
     get hasInfiniteCharge() { return this.balance.throwCost === 0; }
     get canPowerSocket() { return this.charge > (this.tube.state === "held" ? this.balance.throwCost : 0); }
+    get remoteRecall() { return this.difficulty === "easy"; }
+    get canPickUp() {
+        if (this.tube.state === "held" || this.tube.state !== "resting" && !this.remoteRecall) return false;
+        const { x, y } = this.hand();
+        return Math.hypot(x - this.tube.x, y - this.tube.y) < PICKUP_RADIUS ||
+            Math.hypot(this.player.x - this.tube.x, this.player.y + 18 - this.tube.y) < PICKUP_RADIUS;
+    }
 
     hasLamp(ledge) { return ledge.level > 0 && ledge.level % this.balance.lampEvery === 0; }
     hasCharger(ledge) { return this.balance.chargeEvery > 0 && ledge.level % this.balance.chargeEvery === 0; }
@@ -253,18 +348,17 @@ export class Climb {
 
     retrieve() {
         if (this.dead || this.tube.state === "held") return false;
-        const hand = this.hand();
-        if (Math.hypot(hand.x - this.tube.x, hand.y - this.tube.y) < 37) {
+        if (this.canPickUp) {
             this.holdTool();
-        } else {
+        } else if (this.remoteRecall && this.tube.state !== "returning") {
             this.tube.state = "returning";
-        }
+        } else return false;
         this.events.push("retrieve");
         return true;
     }
 
     holdTool() {
-        Object.assign(this.tube, this.hand(), { state: "held" });
+        Object.assign(this.tube, this.hand(), { state: "held", support: null });
         if (this.player.grounded && this.hasCharger(this.player.grounded)) this.refill();
     }
 
@@ -285,9 +379,32 @@ export class Climb {
         return { points, hit: null };
     }
 
+    collectCoins(fromX, fromY) {
+        const p = this.player;
+        const dx = p.x - fromX;
+        const dy = p.y - fromY;
+        const distance = dx * dx + dy * dy;
+        let earned = 0;
+        for (const coin of this.coins) {
+            if (coin.collected) continue;
+            const x = coin.ledge.x + coin.offset - fromX;
+            const y = coin.ledge.y + 17 - (fromY + 15);
+            const t = distance ? clamp((x * dx + y * dy) / distance, 0, 1) : 0;
+            if (Math.abs(x - t * dx) <= 11 && Math.abs(y - t * dy) <= 12) {
+                coin.collected = true;
+                earned++;
+            }
+        }
+        if (earned) {
+            this.runCoins += earned;
+            this.events.push("coin");
+        }
+    }
+
     tick(move, aiming = false, active = true) {
         if (this.dead) return;
         const p = this.player;
+        const coinFromX = p.x;
         this.ticks++;
         for (const ledge of this.platforms) {
             if (!ledge.motion) continue;
@@ -343,6 +460,7 @@ export class Climb {
                 }
             }
         }
+        this.collectCoins(coinFromX, fromY);
         const tool = this.tube;
         if (tool.state === "held") {
             Object.assign(tool, this.hand());
@@ -353,6 +471,7 @@ export class Climb {
                 tool.x = hit.platform.x;
                 tool.y = hit.platform.y + 13;
                 tool.state = "resting";
+                tool.support = hit.platform;
                 this.events.push("unlock");
             } else if (hit) {
                 tool.y = hit.platform.y + 4;
@@ -375,9 +494,16 @@ export class Climb {
                 tool.y += (hand.y - tool.y) * progress;
             }
         }
-        if (tool.y < this.highest.y - 178) tool.state = "returning";
+        const fallLimit = this.highest.y - 182;
+        if (tool.y < fallLimit + 4 && this.remoteRecall) tool.state = "returning";
+        else if (!this.remoteRecall && tool.state !== "held" &&
+            (tool.y < fallLimit + 18 - PICKUP_RADIUS ||
+                tool.state === "resting" && tool.support && !this.platforms.includes(tool.support))) {
+            this.dead = true;
+            this.events.push("lost");
+        }
         if (tool.state === "held" && p.grounded && this.hasCharger(p.grounded)) this.refill();
-        if (p.y < this.highest.y - 182) {
+        if (!this.dead && p.y < fallLimit) {
             this.dead = true;
             this.events.push("fall");
         }

@@ -1,12 +1,12 @@
-import { Climb, DEFAULT_SETTINGS, STEP, hopDirection, isDifficulty, normalizeSettings, pullVelocity } from "./engine.mjs";
+import { Climb, DEFAULT_SETTINGS, SKINS, STEP, chooseSkin, creditCoins, hopDirection, isDifficulty, normalizeLocker, normalizeSettings, pullVelocity } from "./engine.mjs";
 import { titleView, view } from "./view.mjs";
 
 const jumpKeys = new Set(["Space", "KeyW", "ArrowUp"]);
 const moveKeys = new Set(["ArrowLeft", "ArrowRight", "KeyA", "KeyD"]);
 const descriptions = {
-    easy: "More light, unlimited charge, slow ledges.",
-    normal: "Moving ledges. Regular chargers.",
-    hard: "Fast, narrow ledges. Fewer chargers.",
+    easy: "More light, unlimited charge, remote recall.",
+    normal: "Moving ledges. Pick up the stick in person.",
+    hard: "Fast ledges. Local pickup. Fewer chargers.",
 };
 const notes = {
     move: [[276, 360, .055, .042, "sine"]],
@@ -21,6 +21,9 @@ const notes = {
     fall: [[224, 58, .18, .09, "triangle"]],
     recharge: [[440, 770, .14, .08, "sine"]],
     rail: [[142, 80, .07, .052, "triangle"]],
+    coin: [[610, 850, .072, .05, "triangle"], [810, 1040, .085, .035, "sine", .043]],
+    denied: [[236, 175, .085, .026, "triangle"]],
+    lost: [[244, 71, .19, .074, "triangle"]],
 };
 
 function soundboard(enabled) {
@@ -97,6 +100,10 @@ export async function startGame(host) {
     let screen = "menu";
     let selected = "normal";
     let settings = { ...DEFAULT_SETTINGS };
+    let locker = normalizeLocker();
+    let slot = "helmet";
+    let banked = 0;
+    let lostStick = false;
     let gesture = null;
     let hopTarget = null;
     let preview = null;
@@ -121,13 +128,44 @@ export async function startGame(host) {
     const drawing = view(canvas, () => { aimDirty = true; redraw(); });
     const art = titleView(byId("title-art"), byId("wordmark"), redraw);
 
-    const isFront = state => state === "menu" || state === "settings" || state === "help";
+    const isFront = state => state === "menu" || state === "settings" || state === "help" || state === "locker";
     const reduced = () => settings.reduceMotion || preferLess.matches;
 
     function showMenuStats() {
         byId("menu-best").value = String(records.read(selected));
         byId("mode-detail").textContent = descriptions[selected];
         byId("menu-warning").hidden = records.persistent;
+    }
+
+    function showLocker(focusSkin) {
+        locker = records.readLocker();
+        byId("wallet").value = String(locker.coins);
+        byId("coin-best").textContent = String(locker.best);
+        for (const type of Object.keys(SKINS)) {
+            byId(`${type}-tab`).setAttribute("aria-pressed", String(type === slot));
+        }
+        byId("skin-list").replaceChildren(...SKINS[slot].map(skin => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "skin-choice";
+            button.dataset.skin = skin.id;
+            const owned = locker.unlocked[slot].includes(skin.id);
+            const equipped = locker.equipped[slot] === skin.id;
+            button.setAttribute("aria-pressed", String(equipped));
+            button.setAttribute("aria-disabled", String(!owned && locker.coins < skin.price));
+            const swatch = document.createElement("span");
+            swatch.className = "swatch";
+            swatch.style.backgroundColor = skin.color;
+            swatch.setAttribute("aria-hidden", "true");
+            const label = document.createElement("span");
+            label.textContent = skin.name;
+            const state = document.createElement("span");
+            state.className = "skin-state";
+            state.textContent = equipped ? "Equipped" : owned ? "Equip" : `${skin.price} coins`;
+            button.append(swatch, label, state);
+            return button;
+        }));
+        if (focusSkin) byId("skin-list").querySelector(`[data-skin="${focusSkin}"]`)?.focus({ preventScroll: true });
     }
 
     function showHud() {
@@ -137,18 +175,24 @@ export async function startGame(host) {
         displayedCharge = run.charge;
         byId("charge").toggleAttribute("data-low", run.charge <= 20);
         byId("charge-readout").hidden = run.hasInfiniteCharge;
+        byId("coin-readout").hidden = run.runCoins === 0;
+        byId("run-coins").value = String(run.runCoins);
         scoreReadout.setAttribute("aria-label", `${run.score} ledges. Open run menu`);
         byId("storage").hidden = isFront(screen) || records.persistent;
     }
 
     function updateHint() {
         const next = run.target;
-        tip.textContent = !settings.hints ? "" :
+        const stickAway = run.tube.state !== "held";
+        const text = !settings.hints ? "" :
+            stickAway && run.canPickUp ? "Tap the stick or press E to pick it up." :
             !run.canPowerSocket && next.locked ? "Low power. Find a green charger or retry." :
             !inputHinted ? "Tap a ledge to jump. Pull back to throw." :
             next.locked && !lockHinted ? "Tap the amber lock or throw into it." :
-            lockHinted && !recallHinted && run.tube.state !== "held" ? "Drag to recall your light." :
+            stickAway && !run.remoteRecall && (!recallHinted || next.locked) ? "Climb to your glowstick. Pick it up when close." :
+            stickAway && run.remoteRecall && !recallHinted ? "Drag again or press E to recall." :
             next.motion && !railHinted ? "Rail ahead. Lead the moving ledge, or wait for it." : "";
+        if (tip.textContent !== text) tip.textContent = text;
     }
 
     function syncSettings() {
@@ -177,11 +221,14 @@ export async function startGame(host) {
 
     function setScreen(next, focus = true) {
         screen = next;
+        cabinet.dataset.screen = next;
         clearInput();
         front.hidden = !isFront(next);
+        if (isFront(next)) front.scrollTop = 0;
         byId("main-menu").hidden = next !== "menu";
         byId("settings").hidden = next !== "settings";
         byId("how-to").hidden = next !== "help";
+        byId("locker").hidden = next !== "locker";
         byId("hud").hidden = isFront(next);
         tip.hidden = next !== "climb";
         overlay.hidden = next !== "over" && next !== "pause";
@@ -189,10 +236,12 @@ export async function startGame(host) {
         canvas.inert = next !== "climb";
         scoreReadout.inert = next !== "climb";
         if (next === "menu") showMenuStats();
+        if (next === "locker") { byId("locker-status").textContent = ""; showLocker(); }
         if (!overlay.hidden) {
             const fell = next === "over";
-            byId("overlay-title").textContent = fell ? (personalRecord ? "New personal best" : "Run over") : "Climb paused";
-            byId("summary").textContent = `${run.score} ledges / ${run.difficulty}`;
+            byId("overlay-title").textContent = fell ?
+                (lostStick ? "Glowstick lost" : personalRecord ? "New personal best" : "Run over") : "Climb paused";
+            byId("summary").textContent = `${run.score} ledges / ${run.runCoins} coins / ${run.difficulty}`;
             byId("continue-run").textContent = fell ? "Retry climb" : "Resume climb";
         }
         showHud();
@@ -201,6 +250,7 @@ export async function startGame(host) {
         if (next === "menu") openingFocus();
         else if (next === "settings") (inPlayables ? motion : volume).focus({ preventScroll: true });
         else if (next === "help") byId("help-back").focus({ preventScroll: true });
+        else if (next === "locker") byId(`${slot}-tab`).focus({ preventScroll: true });
         else if (next === "climb") canvas.focus({ preventScroll: true });
         else if (next === "abandon") byId("keep-climbing").focus({ preventScroll: true });
         else byId("continue-run").focus({ preventScroll: true });
@@ -208,6 +258,8 @@ export async function startGame(host) {
 
     function restart(difficulty) {
         run.restart(difficulty);
+        banked = 0;
+        lostStick = false;
         best = records.read(run.difficulty);
         personalRecord = false;
         snap = true;
@@ -215,17 +267,22 @@ export async function startGame(host) {
         setScreen("climb");
     }
 
-    function recall() {
+    function pickUp() {
         if (run.retrieve()) { recallHinted = true; sounds.cue("move"); }
+        else if (run.tube.state !== "held" && !run.remoteRecall) {
+            recallHinted = false;
+            sounds.cue("denied");
+        }
         updateHint();
         redraw();
     }
 
     function action() {
         sounds.wake();
+        if (gesture && canvas.hasPointerCapture(gesture.id)) canvas.releasePointerCapture(gesture.id);
         gesture = null;
         aimDirty = true;
-        if (run.tube.state !== "held") recall();
+        if (run.tube.state !== "held") pickUp();
         else { run.quickToss(); redraw(); }
     }
 
@@ -277,7 +334,7 @@ export async function startGame(host) {
             if (animate) titleClock += dt;
             const titleTick = animate ? Math.floor(titleClock * 20) : 0;
             if (titleTick !== titleFrame || needsPaint) {
-                art.draw(titleTick / 20);
+                art.draw(titleTick / 20, locker.equipped);
                 titleFrame = titleTick;
                 needsPaint = false;
             }
@@ -294,9 +351,16 @@ export async function startGame(host) {
                     needsPaint = aimDirty = true;
                 }
             }
-            if (displayedCharge !== run.charge) { showHud(); updateHint(); }
+            if (displayedCharge !== run.charge) showHud();
             for (const event of run.events) {
                 sounds.cue(event);
+                if (event === "coin" && banked < run.runCoins) {
+                    locker = creditCoins(records.readLocker(), run.runCoins - banked, run.runCoins);
+                    banked = run.runCoins;
+                    records.saveLocker(locker);
+                    showHud();
+                }
+                if (event === "lost") lostStick = true;
                 if (event === "score") {
                     const earlierBest = records.read(run.difficulty);
                     best = records.save(run.score, run.difficulty);
@@ -305,16 +369,16 @@ export async function startGame(host) {
                     showHud();
                 }
                 if (event === "unlock") lockHinted = true;
-                if (event === "unlock" || event === "score") updateHint();
             }
             run.events.length = 0;
+            if (moving) updateHint();
             if (run.dead && screen === "climb") setScreen("over");
             if (needsPaint || cameraMoving && moving) {
                 if (aimDirty) {
                     const aim = aimVelocity();
                     preview = aim ? run.guide(aim) : null;
                 }
-                cameraMoving = drawing.draw(run, preview, run.ticks * STEP, moving ? dt : 0, snap || reduced());
+                cameraMoving = drawing.draw(run, preview, run.ticks * STEP, moving ? dt : 0, snap || reduced(), locker.equipped);
                 needsPaint = aimDirty = snap = false;
             }
             if (screen === "climb" && (activeMotion(direction()) || railMotion() || cameraMoving)) queueFrame();
@@ -325,7 +389,8 @@ export async function startGame(host) {
     function tap(x, y) {
         const point = drawing.point(x, y);
         const target = run.target;
-        if (target.locked && Math.abs(point.x - target.x) < 37 && Math.abs(point.y - target.y - 12) < 33) action();
+        if (run.tube.state !== "held" && Math.hypot(point.x - run.tube.x, point.y - run.tube.y) < 16) pickUp();
+        else if (target.locked && Math.abs(point.x - target.x) < 37 && Math.abs(point.y - target.y - 12) < 33) action();
         else jump(point.x);
     }
 
@@ -355,7 +420,7 @@ export async function startGame(host) {
         gesture = null;
         aimDirty = true;
         if (!dragged) tap(event.clientX, event.clientY);
-        else if (run.tube.state !== "held") recall();
+        else if (run.tube.state !== "held") pickUp();
         else { run.toss(aim); redraw(); }
     });
     for (const name of ["pointercancel", "lostpointercapture"]) {
@@ -378,8 +443,38 @@ export async function startGame(host) {
     click("start-run", ["menu"], "start", () => restart(selected));
     click("open-settings", ["menu"], "confirm", () => setScreen("settings"));
     click("open-help", ["menu"], "confirm", () => setScreen("help"));
+    click("open-locker", ["menu"], "confirm", () => { slot = "helmet"; setScreen("locker"); });
     click("settings-back", ["settings"], "back", () => setScreen("menu"));
     click("help-back", ["help"], "back", () => setScreen("menu"));
+    click("locker-back", ["locker"], "back", () => setScreen("menu"));
+    for (const type of Object.keys(SKINS)) {
+        click(`${type}-tab`, ["locker"], "move", () => {
+            slot = type;
+            byId("locker-status").textContent = "";
+            showLocker();
+        });
+    }
+    byId("skin-list").addEventListener("click", event => {
+        if (hostPaused || screen !== "locker") return;
+        const id = event.target.closest("[data-skin]")?.dataset.skin;
+        if (!id) return;
+        locker = records.readLocker();
+        const next = chooseSkin(locker, slot, id);
+        if (!next) {
+            if (id !== locker.equipped[slot]) {
+                sounds.cue("denied");
+                byId("locker-status").textContent = "Earn more coins on the climb.";
+            }
+            return;
+        }
+        locker = next;
+        records.saveLocker(locker);
+        sounds.wake();
+        sounds.cue("confirm");
+        byId("locker-status").textContent = `${SKINS[slot].find(item => item.id === id).name} equipped.`;
+        showLocker(id);
+        redraw();
+    });
     click("continue-run", ["pause", "over"], "start", () => {
         if (screen === "over") restart(run.difficulty);
         else setScreen("climb");
@@ -434,7 +529,7 @@ export async function startGame(host) {
         if (hostPaused || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
         if (code === "Escape" || code === "KeyP") {
             if (repeat) return;
-            if (screen === "settings" || screen === "help") setScreen("menu");
+            if (screen === "settings" || screen === "help" || screen === "locker") setScreen("menu");
             else if (screen === "abandon") setScreen("pause");
             else if (screen === "pause") setScreen("climb");
             else if (screen === "climb") {
@@ -454,7 +549,7 @@ export async function startGame(host) {
         if (repeat) return;
         if (jumpKeys.has(code)) jump();
         if (code === "KeyX") action();
-        if (code === "KeyE") { sounds.wake(); recall(); }
+        if (code === "KeyE") { sounds.wake(); pickUp(); }
     });
     addEventListener("keyup", event => {
         if (keys.delete(event.code)) redraw();
@@ -489,9 +584,10 @@ export async function startGame(host) {
     while (hostPaused) await host.whenActive();
     for (const radio of choices) radio.checked = radio.value === "normal";
     settings = normalizeSettings(records.readSettings());
+    locker = records.readLocker();
     syncSettings();
     setScreen("menu", false);
-    art.draw(0);
+    art.draw(0, locker.equipped);
     started = true;
     if (inPlayables) {
         cabinet.inert = false;

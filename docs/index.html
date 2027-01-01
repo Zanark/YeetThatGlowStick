@@ -20,6 +20,7 @@
     <section class="hud" id="hud" aria-label="Scores" hidden>
       <div id="score-readout"><span>LEDGES</span><output id="score" aria-label="Ledges climbed">0</output></div>
       <div id="charge-readout" hidden><span>CHARGE</span><output id="charge" aria-label="Glowstick charge">100%</output></div>
+      <div id="coin-readout" hidden><span>COINS</span><output id="run-coins" aria-label="Coins this run">0</output></div>
       <div id="best-readout"><span>BEST</span><output id="best" aria-label="Personal best">0</output></div>
     </section>
     <p class="tip" id="tip" hidden></p>
@@ -54,7 +55,21 @@
         <div class="menu-row">
           <button type="button" id="open-settings">Settings</button>
           <button type="button" id="open-help">How to play</button>
+          <button type="button" id="open-locker">Locker</button>
         </div>
+      </div>
+      <div class="menu-card subpage locker" id="locker" hidden>
+        <h2>Locker</h2>
+        <p class="locker-wallet"><span>COINS</span> <output id="wallet" aria-label="Coins available">0</output></p>
+        <p class="fine-print">Best coin haul: <span id="coin-best">0</span></p>
+        <p class="fine-print">Spend coins earned in runs. Skins change color, not power.</p>
+        <div class="locker-tabs" aria-label="Skin type">
+          <button type="button" id="helmet-tab" aria-pressed="true">Helmet</button>
+          <button type="button" id="stick-tab" aria-pressed="false">Glowstick</button>
+        </div>
+        <div class="skin-list" id="skin-list" aria-label="Skins"></div>
+        <p class="fine-print" id="locker-status" role="status"></p>
+        <button type="button" id="locker-back">Back</button>
       </div>
       <div class="menu-card subpage" id="settings" hidden>
         <h2>Settings</h2>
@@ -70,8 +85,9 @@
       <div class="menu-card subpage" id="how-to" hidden>
         <h2>How to play</h2>
         <p>Tap a ledge to jump. Lead moving ledges instead of aiming at where they are now.</p>
-        <p>Pull back and release to throw, or tap an amber lock. Drag again to recall. Green chargers refill the held stick.</p>
-        <p class="fine-print">A/D or arrows move; Space jumps; X throws; E recalls. P or LEDGES opens the run menu.</p>
+        <p>Pull back and release to throw, or tap an amber lock. Tap the glowstick or drag again to pick it up. Only Easy can recall it from afar.</p>
+        <p>Collect coins on selected ledges to unlock helmet and glowstick looks in the Locker. Green chargers refill the held stick.</p>
+        <p class="fine-print">A/D or arrows move; Space jumps; X throws; E picks up or recalls on Easy. P or LEDGES opens the run menu.</p>
         <button type="button" id="help-back">Back</button>
       </div>
     </section>
@@ -83,7 +99,7 @@
         <button type="button" id="end-run">Main menu</button>
       </div>
     </section>
-    <p class="sr-only" id="controls">Tap or click a ledge to jump. Lead the moving ledges. Pull back and release to throw or tap an amber lock. Drag again to recall. Green chargers refill the held stick. A and D move, Space jumps, X throws, E recalls. Change difficulty only on the main menu.</p>
+    <p class="sr-only" id="controls">Tap or click a ledge to jump. Lead the moving ledges. Pull back and release to throw or tap an amber lock. Tap the glowstick or drag again to pick it up. Only Easy can recall from afar. Collect coins to unlock skins in the Locker. Green chargers refill the held stick. A and D move, Space jumps, X throws, E picks up. Change difficulty only on the main menu.</p>
     <noscript>Enable JavaScript to play Endless.</noscript>
   </main>
 </body>
