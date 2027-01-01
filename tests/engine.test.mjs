@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BEST_KEY, Climb, STEP, nextLedge, pullVelocity, recordStore } from "../docs/engine.mjs";
+import { BEST_KEY, Climb, STEP, hopDirection, nextLedge, pullVelocity, recordStore } from "../docs/engine.mjs";
 
 function tick(run, input = 0, count = 1) {
     for (let i = 0; i < count; i++) {
@@ -106,6 +106,25 @@ test("recalling a nearby glowstick puts it in hand without waiting for a tick", 
     assert.ok(run.retrieve());
     assert.equal(run.tube.state, "held");
     assert.deepEqual({ x: run.tube.x, y: run.tube.y }, hand);
+});
+
+test("tap steering reaches ledges in both directions through the difficulty cap", () => {
+    const run = new Climb();
+    for (let level = 1; level <= 100; level++) {
+        const target = run.target;
+        if (target.locked) {
+            run.quickToss();
+            tick(run, 0, 140);
+            run.retrieve();
+            tick(run, 0, 100);
+        }
+        run.jump();
+        for (let i = 0; i < 120 && run.score < level; i++) {
+            tick(run, run.player.grounded ? 0 : hopDirection(run.player, target.x));
+        }
+        assert.equal(run.score, level, `could not tap-jump to ledge ${level}`);
+        tick(run, 0, 24);
+    }
 });
 
 test("a missed ledge can end a run, and restart resets the tool and course", () => {

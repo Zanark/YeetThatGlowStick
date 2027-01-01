@@ -14,38 +14,22 @@
 </head>
 <body>
   <main class="cabinet" id="cabinet">
-    <header>
-      <div class="brand"><span class="lamp" aria-hidden="true"></span><div><h1>Yeet That Glow Stick</h1><p>ENDLESS</p></div></div>
-      <button type="button" id="pause" aria-label="Pause game" aria-expanded="false" aria-controls="overlay">&#x2161;</button>
-    </header>
+    <h1 class="sr-only">Yeet That Glow Stick: Endless</h1>
+    <canvas id="game" tabindex="0" aria-label="Endless climb" aria-describedby="controls">
+      This game needs a browser that supports Canvas.
+    </canvas>
     <section class="hud" aria-label="Scores">
-      <div><span>LEDGES</span><output id="score" aria-label="Ledges climbed">0</output></div>
-      <p id="status">Beat your best</p>
-      <div><span>BEST</span><output id="best" aria-label="Personal best">0</output></div>
+      <div id="score-readout"><span>LEDGES</span><output id="score" aria-label="Ledges climbed">0</output></div>
+      <div id="best-readout"><span>BEST</span><output id="best" aria-label="Personal best">0</output></div>
     </section>
-    <section class="shaft" aria-label="Endless climb">
-      <canvas id="game" tabindex="-1" aria-label="Game view. Throw your glowstick to light the way and open locked ledges.">
-        This game needs a browser that supports Canvas.
-      </canvas>
-      <p class="tip" id="tip">Climb the ledges. Aim at amber locks.</p>
-      <section class="overlay" id="overlay" aria-labelledby="overlay-title" hidden>
-        <p class="kicker">ENDLESS</p>
-        <h2 id="overlay-title">Paused</h2>
-        <p id="summary"></p>
-        <button type="button" id="primary">Resume</button>
-        <button type="button" id="secondary">Restart</button>
-      </section>
+    <p class="tip" id="tip">Tap ahead to jump. Pull back to throw.</p>
+    <p class="notice" id="notice" role="status" hidden></p>
+    <p class="storage" id="storage" role="status" hidden>Best not saved</p>
+    <section class="overlay" id="overlay" aria-labelledby="overlay-title" aria-live="polite" hidden>
+      <h2 id="overlay-title">Paused</h2>
+      <p id="summary"></p>
     </section>
-    <footer>
-      <div class="controls" aria-label="On-screen controls">
-        <button type="button" id="left" aria-label="Move left" aria-keyshortcuts="A ArrowLeft">&#x2190;</button>
-        <button type="button" id="right" aria-label="Move right" aria-keyshortcuts="D ArrowRight">&#x2192;</button>
-        <button type="button" id="toss" aria-label="Throw glowstick" aria-keyshortcuts="X E">Throw</button>
-        <button type="button" id="jump" aria-keyshortcuts="Space W ArrowUp">Jump</button>
-      </div>
-      <div class="footer-line"><p id="help">A/D move &middot; Space jump &middot; X throw &middot; E recall</p><button id="sound" type="button" aria-pressed="false">Sound off</button></div>
-      <p class="storage" id="storage" hidden>Best scores are temporary in this browser.</p>
-    </footer>
+    <p class="sr-only" id="controls">Tap or click a landing spot to jump toward it. Pull back and release to throw, or tap an amber lock. Drag again to recall. A and D move, Space jumps, X throws, E recalls. Press R to restart.</p>
     <noscript>Enable JavaScript to play Endless.</noscript>
   </main>
 </body>

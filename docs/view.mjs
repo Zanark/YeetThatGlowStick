@@ -237,6 +237,13 @@ export function view(canvas, invalidate = () => {}) {
     return {
         draw,
         ready,
+        point(clientX, clientY) {
+            const rect = canvas.getBoundingClientRect();
+            return {
+                x: (clientX - rect.left) * WIDTH / Math.max(1, rect.width),
+                y: bottom + (rect.bottom - clientY) * height / Math.max(1, rect.height),
+            };
+        },
         pull(dx, dy) {
             if (layoutDirty) resize();
             return [dx * pullX, dy * pullY];

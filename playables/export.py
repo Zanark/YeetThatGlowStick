@@ -42,8 +42,8 @@ def write_zip(output: Path):
         raise ValueError("Expected an independent browser entry")
     payload["game.mjs"] = (
         runtime.replace(
-            "BEST_KEY, Climb, STEP, pullVelocity, recordStore",
-            "Climb, STEP, pullVelocity",
+            "BEST_KEY, Climb, STEP, hopDirection, pullVelocity, recordStore",
+            "Climb, STEP, hopDirection, pullVelocity",
         )
         + "\n"
     ).encode()
@@ -52,11 +52,6 @@ def write_zip(output: Path):
     html = html.replace(
         "default-src 'self'; connect-src 'none'",
         "default-src 'self'; script-src 'self' https://www.youtube.com; connect-src 'none'",
-        1,
-    )
-    html = html.replace(
-        'aria-label="Pause game" aria-expanded="false" aria-controls="overlay">&#x2161;',
-        'aria-label="Pause game" aria-expanded="false" aria-controls="overlay">Pause',
         1,
     )
     html = html.replace('<script type="module" src="./game.mjs"></script>', SDK, 1)
@@ -68,11 +63,6 @@ def write_zip(output: Path):
     )
     html = html.replace(
         "</body>", '  <script type="module" src="./bootstrap.mjs"></script>\n</body>', 1
-    )
-    html = html.replace(
-        ">Best scores are temporary in this browser.<",
-        ">Best scores are unavailable for this session.<",
-        1,
     )
     if (
         [part.split("</script>", 1)[0] for part in html.split("<script")[1:]]

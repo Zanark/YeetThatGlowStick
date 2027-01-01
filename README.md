@@ -8,11 +8,10 @@
 No story, cutscenes or tapes. The same endless climb starts immediately. Your best is the highest
 ledge you reached, saved on this browser or device. There are no accounts or online leaderboards.
 
-| Move | Jump | Throw | Recall |
-| --- | --- | --- | --- |
-| A/D or arrows | Space / W | Drag away from the target and release, or X | E |
+**Web touch or mouse:** Tap a landing spot to jump toward it. Pull back and release to throw,
+or tap an amber lock for an assisted throw. Drag again to recall. Tap to retry after a fall.
 
-On a phone, use the portrait controls. **Throw** aims an assist throw at the next ledge;
-drag the game view to aim manually. Hit amber sockets to open locked ledges. Falling ends the run.
+**Keyboard:** A/D or arrows to move, Space to jump, X to throw, E to recall, R to restart.
+Tap **LEDGES** to pause or **BEST** to toggle sound in the browser.
 
 [Run locally and build Android](DEVELOPMENT.md)

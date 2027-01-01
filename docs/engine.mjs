@@ -7,6 +7,7 @@ const HALF = 10;
 const GRAVITY = 1780;
 const JUMP = 626;
 const TUBE_GRAVITY = 920;
+const BRAKE = 3100;
 const SEED = 0x59e7a00d;
 
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
@@ -71,6 +72,12 @@ export function pullVelocity(dx, dy) {
         vx: clamp(-dx * power * 6.6, -520, 520),
         vy: clamp(dy * power * 6.6 + 108, 112, 520),
     };
+}
+
+export function hopDirection(player, target) {
+    const stop = player.x + player.vx * Math.abs(player.vx) / (2 * BRAKE);
+    const distance = clamp(target, LEFT, RIGHT) - stop;
+    return Math.abs(distance) < 4 ? 0 : clamp(distance / 24, -1, 1);
 }
 
 function onDeck(x, p, margin = 0) {
@@ -192,7 +199,7 @@ export class Climb {
         }
         move = clamp(move, -1, 1);
         if (move) p.face = Math.sign(move);
-        p.vx = approach(p.vx, move * 243, STEP * (move ? 2350 : 3100));
+        p.vx = approach(p.vx, move * 243, STEP * (move ? 2350 : BRAKE));
         p.x = clamp(p.x + p.vx * STEP, LEFT, RIGHT);
         if (p.x === LEFT || p.x === RIGHT) p.vx = 0;
         if (p.grounded && !onDeck(p.x, p.grounded, HALF * 0.65)) p.grounded = null;

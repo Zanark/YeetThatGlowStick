@@ -14,7 +14,7 @@ Open `http://127.0.0.1:8000/`. Use a browser with ES modules, Pointer Events, Ca
 storage. If storage is blocked, the current page still tracks a temporary best. The record is
 written as soon as each new personal best lands, not just at the game-over screen.
 
-Run `node --test tests\engine.test.mjs tests\cloud.test.mjs` with Node 20 or newer. Tests follow the seeded route for
+Run `node --test` with Node 20 or newer. Tests follow the seeded route for
 250 ledges, verify that a locked ledge needs a glowstick, compare the aim preview with the
 physical catch, and cover scoring, restart and local/cloud save failures.
 
@@ -31,6 +31,9 @@ the same step and ends at the first contact.
 and `game.mjs` handles inputs, pause, sound and pacing. Original game art in `docs/atlas.png`
 contains eight scout walk frames, four action poses and four ledge textures. The shaft, UI
 and sound cues are procedural; there are no campaign voice or music assets in the payload.
+Touch and mouse use the same pointer controls: tap a destination to steer a jump, pull back
+to aim a throw, and drag again to recall. The HUD only keeps ledges and best on screen after
+the opening hints. Keyboard controls and the existing saves still work.
 
 The renderer caches masonry courses, ledge art, light masks and the glowstick bloom. The
 120 Hz simulation still advances during motion, but the animation loop parks when the scene
