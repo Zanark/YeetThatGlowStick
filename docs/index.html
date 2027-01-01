@@ -14,32 +14,76 @@
 </head>
 <body>
   <main class="cabinet" id="cabinet">
-    <h1 class="sr-only">Yeet That Glow Stick: Endless</h1>
-    <canvas id="game" tabindex="0" aria-label="Endless climb" aria-describedby="controls">
+    <canvas id="game" tabindex="-1" aria-label="Endless climb" aria-describedby="controls">
       This game needs a browser that supports Canvas.
     </canvas>
-    <section class="hud" aria-label="Scores">
+    <section class="hud" id="hud" aria-label="Scores" hidden>
       <div id="score-readout"><span>LEDGES</span><output id="score" aria-label="Ledges climbed">0</output></div>
       <div id="charge-readout" hidden><span>CHARGE</span><output id="charge" aria-label="Glowstick charge">100%</output></div>
       <div id="best-readout"><span>BEST</span><output id="best" aria-label="Personal best">0</output></div>
     </section>
-    <p class="tip" id="tip">Tap ahead to jump. Pull back to throw.</p>
-    <p class="notice" id="notice" role="status" hidden></p>
+    <p class="tip" id="tip" hidden></p>
     <p class="storage" id="storage" role="status" hidden>Best not saved</p>
-    <section class="overlay" id="overlay" aria-labelledby="overlay-title" aria-live="polite" hidden>
+    <section class="overlay" id="overlay" aria-labelledby="overlay-title" hidden>
       <h2 id="overlay-title">Paused</h2>
-      <p id="summary"></p>
+      <p id="summary" aria-live="polite"></p>
+      <button type="button" class="primary" id="continue-run">Resume</button>
+      <button type="button" id="back-to-menu">Main menu</button>
     </section>
-    <section class="difficulty" id="difficulty" aria-labelledby="difficulty-title" hidden>
-      <h2 id="difficulty-title">Choose difficulty</h2>
-      <div class="choices">
-        <button value="easy"><strong>Easy</strong><small>Lots of lamps<br>Unlimited charge</small></button>
-        <button value="normal"><strong>Normal</strong><small>Some lamps<br>Regular chargers</small></button>
-        <button value="hard"><strong>Hard</strong><small>Few lamps<br>Scarce chargers</small></button>
+    <section class="front" id="front" aria-label="Endless menu">
+      <div class="title-scene">
+        <canvas id="title-art" width="512" height="180" aria-hidden="true"></canvas>
+        <div class="title-lockup">
+          <h1 aria-label="Yeet That Glow Stick"><canvas id="wordmark" width="242" height="65" aria-hidden="true">Yeet That Glow Stick</canvas></h1>
+          <p>ENDLESS</p>
+        </div>
       </div>
-      <p id="difficulty-help">Your personal best is saved separately for each mode.</p>
+      <div class="menu-card" id="main-menu">
+        <div class="menu-record"><span>PERSONAL BEST</span><output id="menu-best" aria-label="Selected difficulty best">0</output></div>
+        <fieldset id="difficulty">
+          <legend>DIFFICULTY</legend>
+          <div class="choices">
+            <label><input name="difficulty" type="radio" value="easy"><span>Easy</span></label>
+            <label><input name="difficulty" type="radio" value="normal" checked><span>Normal</span></label>
+            <label><input name="difficulty" type="radio" value="hard"><span>Hard</span></label>
+          </div>
+        </fieldset>
+        <p id="mode-detail" class="fine-print">Moving ledges. Regular chargers.</p>
+        <p id="menu-warning" class="fine-print" role="status" hidden>Records and settings cannot be saved right now.</p>
+        <button type="button" class="primary" id="start-run">Start climb <span aria-hidden="true">&rarr;</span></button>
+        <div class="menu-row">
+          <button type="button" id="open-settings">Settings</button>
+          <button type="button" id="open-help">How to play</button>
+        </div>
+      </div>
+      <div class="menu-card subpage" id="settings" hidden>
+        <h2>Settings</h2>
+        <label class="setting" id="volume-row"><span>Volume</span><output id="volume-value" for="volume">70%</output>
+          <input id="volume" type="range" min="0" max="100" value="70">
+        </label>
+        <p class="fine-print" id="host-audio" hidden>Sound follows YouTube's mute control.</p>
+        <label class="setting"><span>Reduce motion</span><input id="reduce-motion" type="checkbox"></label>
+        <label class="setting"><span>Show hints</span><input id="show-hints" type="checkbox" checked></label>
+        <p class="fine-print">Reduced motion keeps moving ledges but stops decorative animation.</p>
+        <button type="button" id="settings-back">Back</button>
+      </div>
+      <div class="menu-card subpage" id="how-to" hidden>
+        <h2>How to play</h2>
+        <p>Tap a ledge to jump. Lead moving ledges instead of aiming at where they are now.</p>
+        <p>Pull back and release to throw, or tap an amber lock. Drag again to recall. Green chargers refill the held stick.</p>
+        <p class="fine-print">A/D or arrows move; Space jumps; X throws; E recalls. P or LEDGES opens the run menu.</p>
+        <button type="button" id="help-back">Back</button>
+      </div>
     </section>
-    <p class="sr-only" id="controls">Tap or click a landing spot to jump toward it. Pull back and release to throw, or tap an amber lock. Drag again to recall. Green chargers refill the held stick when you land. A and D move, Space jumps, X throws, E recalls. Press D in the retry screen to choose difficulty.</p>
+    <section class="abandon" id="abandon" aria-labelledby="abandon-title" hidden>
+      <div class="menu-card subpage" role="dialog" aria-modal="true" aria-labelledby="abandon-title">
+        <h2 id="abandon-title">End this run?</h2>
+        <p>Your personal best is kept.</p>
+        <button type="button" class="primary" id="keep-climbing">Keep climbing</button>
+        <button type="button" id="end-run">Main menu</button>
+      </div>
+    </section>
+    <p class="sr-only" id="controls">Tap or click a ledge to jump. Lead the moving ledges. Pull back and release to throw or tap an amber lock. Drag again to recall. Green chargers refill the held stick. A and D move, Space jumps, X throws, E recalls. Change difficulty only on the main menu.</p>
     <noscript>Enable JavaScript to play Endless.</noscript>
   </main>
 </body>

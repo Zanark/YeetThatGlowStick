@@ -31,7 +31,8 @@ test("cloud saves understand older scores, ignore invalid data and never write b
     assert.equal(records.read(), 12);
     assert.deepEqual(writes, []);
     records.save(13, "easy");
-    assert.deepEqual(writes, [{ version: 2, scores: { easy: 13, normal: 0, hard: 0 }, difficulty: null }]);
+    assert.deepEqual(writes, [{ version: 3, scores: { easy: 13, normal: 0, hard: 0 },
+        settings: { volume: 70, reduceMotion: false, hints: true } }]);
 });
 
 test("rapid records coalesce without writes during a host pause", async () => {
@@ -60,8 +61,8 @@ test("rapid records coalesce without writes during a host pause", async () => {
     assert.equal(records.persistent, true);
 });
 
-test("cloud mode and separate records survive reload without reducing a legacy best", async () => {
-    let stored = '{"version":1,"best":19}';
+test("cloud settings survive reload; the old difficulty is not restored and records stay separate", async () => {
+    let stored = '{"version":2,"scores":{"easy":19,"normal":0,"hard":0},"difficulty":"hard"}';
     const game = {
         loadData: async () => stored,
         saveData: async data => { stored = data; },
@@ -70,13 +71,15 @@ test("cloud mode and separate records survive reload without reducing a legacy b
     await records.load();
     assert.equal(records.read("easy"), 19);
     assert.equal(records.read("hard"), 0);
-    records.saveDifficulty("hard");
+    assert.deepEqual(records.readSettings(), { volume: 70, reduceMotion: false, hints: true });
+    records.saveSettings({ reduceMotion: true, hints: false });
     records.save(6, "hard");
     records.save(4, "normal");
     await turn();
     records = cloudRecord(game);
     await records.load();
-    assert.equal(records.readDifficulty(), "hard");
+    assert.deepEqual(records.readSettings(), { volume: 70, reduceMotion: true, hints: false });
+    assert.ok(!Object.hasOwn(JSON.parse(stored), "difficulty"));
     assert.deepEqual(["easy", "normal", "hard"].map(mode => records.read(mode)), [19, 4, 6]);
 });
 

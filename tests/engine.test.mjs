@@ -203,13 +203,64 @@ test("personal best survives a new store, never decreases, and falls back withou
     assert.equal(records.save(9), 18);
     assert.equal(records.save(10, "normal"), 10);
     assert.equal(records.read("hard"), 0);
-    records.saveDifficulty("hard");
+    records.saveSettings({ volume: 35, reduceMotion: true, hints: false });
     records = recordStore(access);
     assert.equal(records.read("easy"), 18);
     assert.equal(records.read("normal"), 10);
-    assert.equal(records.readDifficulty(), "hard");
+    assert.deepEqual(records.readSettings(), { volume: 35, reduceMotion: true, hints: false });
     const blocked = recordStore(() => { throw new Error("disabled"); });
     assert.equal(blocked.save(6), 6);
     assert.equal(blocked.save(3), 6);
     assert.equal(blocked.persistent, false);
+});
+
+test("rail movement carries riders and rests the tube on the same moving surface", () => {
+    const run = new Climb("normal", 123);
+    const ledge = run.platforms[4];
+    assert.ok(ledge.motion);
+    run.player = { ...run.player, x: ledge.x + 10, y: ledge.y, grounded: ledge };
+    run.tube = { x: ledge.x - 10, y: ledge.y + 4, state: "resting", support: ledge };
+    const before = ledge.x;
+    tick(run, 0, 40);
+    assert.ok(Math.abs(ledge.x - before) > 8);
+    assert.equal(run.player.grounded, ledge);
+    assert.ok(Math.abs(run.player.x - (ledge.x + 10)) < .001);
+    assert.ok(Math.abs(run.tube.x - (ledge.x - 10)) < .001);
+    run.jump();
+    tick(run, 0, 2);
+    assert.equal(run.player.grounded, null);
+});
+
+test("moving collision checks the current rail position and does not grant a missed landing", () => {
+    for (const seed of [0, 7, 15, 0xffffffff]) {
+        const easy = new Climb("easy", seed).platforms[4];
+        const run = new Climb("normal", seed);
+        const normal = run.platforms[4];
+        assert.equal(easy.motion, null);
+        for (const hit of [false, true]) {
+            run.restart("normal", seed);
+            const rail = run.platforms[4];
+            const edge = rail.x > 192 ? -1 : 1;
+            const offset = hit ? rail.width / 2 - 5 : rail.width / 2 + 13;
+            run.player = { ...run.player, x: rail.x + edge * offset, y: rail.y + .1, vy: -30, grounded: null };
+            tick(run);
+            assert.equal(run.player.grounded, hit ? rail : null);
+            assert.equal(run.score, hit ? 4 : 0);
+        }
+        assert.ok(normal.motion);
+    }
+});
+
+test("decorative rail movement can advance without spending resting charge", () => {
+    const run = new Climb("normal", 123);
+    const rail = run.platforms[4];
+    const before = rail.x;
+    run.charge = 80;
+    run.player = { ...run.player, x: rail.x, y: rail.y, grounded: rail };
+    run.highest = rail;
+    for (let i = 0; i < 1820; i++) run.tick(0, false, false);
+    assert.equal(run.player.grounded, rail);
+    assert.ok(Math.abs(rail.x - before) > 1);
+    assert.equal(run.charge, 80);
+    assert.equal(run.drainTicks, 0);
 });

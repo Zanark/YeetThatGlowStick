@@ -11,6 +11,119 @@ function atlas() {
     return image;
 }
 
+const letters = {
+    A: [14, 17, 17, 31, 17, 17, 17],
+    C: [15, 16, 16, 16, 16, 16, 15],
+    E: [31, 16, 16, 30, 16, 16, 31],
+    G: [15, 16, 16, 23, 17, 17, 15],
+    H: [17, 17, 17, 31, 17, 17, 17],
+    I: [7, 2, 2, 2, 2, 2, 7],
+    K: [17, 18, 20, 24, 20, 18, 17],
+    L: [16, 16, 16, 16, 16, 16, 31],
+    O: [14, 17, 17, 17, 17, 17, 14],
+    S: [15, 16, 16, 14, 1, 1, 30],
+    T: [31, 4, 4, 4, 4, 4, 4],
+    W: [17, 17, 17, 21, 21, 21, 10],
+    Y: [17, 17, 10, 4, 4, 4, 4],
+};
+
+function paintWordmark(canvas) {
+    const context = canvas.getContext("2d");
+    for (const [text, y, color, shade] of [
+        ["YEET THAT", 2, "#ffdb9a", "#8d5734"],
+        ["GLOW STICK", 34, "#9af0b8", "#345c49"],
+    ]) {
+        let x = 0;
+        for (const character of text) {
+            if (character === " ") { x += 10; continue; }
+            const rows = letters[character];
+            for (let row = 0; row < rows.length; row++) {
+                for (let col = 0; col < 5; col++) {
+                    if (!(rows[row] & (16 >> col))) continue;
+                    context.fillStyle = shade;
+                    context.fillRect(x + col * 4 + 1, y + row * 4 + 3, 4, 4);
+                    context.fillStyle = color;
+                    context.fillRect(x + col * 4, y + row * 4, 4, 4);
+                }
+            }
+            x += 24;
+        }
+    }
+}
+
+export function titleView(canvas, wordmark, invalidate) {
+    const context = canvas.getContext("2d", { alpha: false });
+    const backdrop = document.createElement("canvas");
+    backdrop.width = canvas.width;
+    backdrop.height = canvas.height;
+    const paint = backdrop.getContext("2d");
+    paintWordmark(wordmark);
+    const art = atlas();
+    art.addEventListener("load", () => invalidate());
+    const w = canvas.width;
+    const h = canvas.height;
+    paint.fillStyle = "#0b1920";
+    paint.fillRect(0, 0, w, h);
+    for (let y = 0, row = 0; y < h; row++, y += 18) {
+        for (let x = (row % 2) * 26 - 52; x < w; x += 52) {
+            paint.fillStyle = row % 3 ? "#13292f" : "#162e33";
+            paint.fillRect(x, y, 50, 16);
+            paint.fillStyle = "#284047";
+            paint.fillRect(x + 2, y + 1, 46, 1);
+        }
+    }
+    const halo = document.createElement("canvas");
+    halo.width = halo.height = 128;
+    const light = halo.getContext("2d");
+    for (const [r, color] of [[62, "#235e4522"], [51, "#39866429"], [40, "#458f6536"], [26, "#70b7833f"], [12, "#9af0b84a"]]) {
+        light.fillStyle = color;
+        light.beginPath();
+        light.ellipse(64, 64, r, r * .81, 0, 0, 2 * Math.PI);
+        light.fill();
+    }
+
+    function draw(seconds) {
+        const t = seconds % 4.8;
+        const progress = (start, end) => Math.max(0, Math.min(1, (t - start) / (end - start)));
+        const jump = progress(2, 2.94);
+        const camera = progress(2.2, 3.65);
+        const lift = Math.sin(jump * Math.PI);
+        const flight = progress(.84, 1.83);
+        const caught = progress(2.9, 3.38);
+        const x = 347 + 59 * (jump - camera);
+        const y = 144 - 36 * (jump - camera) - lift * 36;
+        const tx = 364 + 59 * flight - 59 * camera + 5 * Math.sin(Math.PI * caught);
+        const ty = 124 - 36 * (flight - camera) - 37 * Math.sin(Math.PI * flight);
+        context.imageSmoothingEnabled = false;
+        context.drawImage(backdrop, 0, 0);
+        context.fillStyle = "#071015";
+        context.fillRect(w - 31, 0, 7, h);
+        context.fillStyle = "#33464a";
+        context.fillRect(w - 28, 0, 1, h);
+        if (art.naturalWidth) {
+            for (let i = -2; i < 5; i++) {
+                const lx = Math.round(303 + 59 * (i - camera));
+                const ly = Math.round(144 - 36 * (i - camera));
+                context.drawImage(art, 0, 36, 48, 20, lx, ly, 96, 29);
+                context.fillStyle = "#93b5ac";
+                context.fillRect(lx, ly, 96, 1);
+            }
+            const frame = lift > .025 ? (jump < .46 ? 9 : 10) : t > .6 && t < .84 ? 11 : 8;
+            context.drawImage(art, frame * 32, 0, 32, 32, Math.round(x - 44), Math.round(y - (frame === 8 || frame === 11 ? 77 : 71)), 88, 88);
+        }
+        context.drawImage(halo, Math.round(tx - 64), Math.round(ty - 64));
+        context.save();
+        context.translate(Math.round(tx), Math.round(ty));
+        context.rotate(-.9 + flight * 2 * Math.PI);
+        context.fillStyle = "#62dd92";
+        context.fillRect(-2, -10, 4, 20);
+        context.fillStyle = "#dcffdb";
+        context.fillRect(-1, -8, 2, 16);
+        context.restore();
+    }
+    return { draw, ready: art.decode().catch(() => {}) };
+}
+
 export function view(canvas, invalidate = () => {}) {
     const context = canvas.getContext("2d", { alpha: false });
     const mask = document.createElement("canvas");
@@ -127,6 +240,14 @@ export function view(canvas, invalidate = () => {}) {
     function deck(p, charger) {
         const y = Math.round(screen(p.y)) - 24;
         if (y < -48 || y > height) return;
+        if (p.motion) {
+            const m = p.motion;
+            const left = m.center - m.travel;
+            const right = m.center + m.travel;
+            line(context, left, y + 28, right - left, 3, "#263337");
+            line(context, left, y + 28, right - left, 1, "#6c8074");
+            for (const x of [left, right]) line(context, x - 1, y + 25, 3, 8, "#a58d62");
+        }
         let cached = deckSprites.get(p);
         if (!cached || cached.locked !== p.locked) {
             cached = { locked: p.locked, image: paintDeck(p, charger) };
@@ -171,6 +292,11 @@ export function view(canvas, invalidate = () => {}) {
             line(ctx, 0, y, w, 2, "#f4f6f8");
             line(ctx, 0, y + 2, 2, 4, "#f4f6f8");
             line(ctx, w - 2, y + 2, 2, 4, "#f4f6f8");
+            if (p.motion) {
+                line(ctx, center - 13, y + 6, 26, 7, "#332b21");
+                line(ctx, center - 9, y + 8, 5, 3, "#f2ba74");
+                line(ctx, center + 4, y + 8, 5, 3, "#f2ba74");
+            }
             if (charger) {
                 line(ctx, center - 8, y - 15, 16, 12, "#152d28");
                 line(ctx, center - 6, y - 14, 12, 2, "#83ebae");
@@ -272,6 +398,9 @@ export function view(canvas, invalidate = () => {}) {
     return {
         draw,
         ready,
+        canSee(ledge) {
+            return ledge.y >= bottom - 28 && ledge.y <= bottom + height + 28;
+        },
         point(clientX, clientY) {
             const rect = canvas.getBoundingClientRect();
             return {

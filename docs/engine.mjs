@@ -1,11 +1,15 @@
 export const WIDTH = 384;
 export const STEP = 1 / 120;
 export const BEST_KEY = "yeetthatglowstick.endless.best.v1";
-export const MODE_KEY = "yeetthatglowstick.endless.difficulty";
+const SETTINGS_KEY = "yeetthatglowstick.endless.settings.v1";
+export const DEFAULT_SETTINGS = Object.freeze({ volume: 70, reduceMotion: false, hints: true });
 export const DIFFICULTIES = Object.freeze({
-    easy: Object.freeze({ lampEvery: 5, lampRadius: 125, chargeEvery: 0, throwCost: 0, passiveCost: 0 }),
-    normal: Object.freeze({ lampEvery: 8, lampRadius: 106, chargeEvery: 6, throwCost: 5, passiveCost: 1 }),
-    hard: Object.freeze({ lampEvery: 11, lampRadius: 83, chargeEvery: 12, throwCost: 6, passiveCost: 2 }),
+    easy: Object.freeze({ lampEvery: 5, lampRadius: 125, chargeEvery: 0, throwCost: 0, passiveCost: 0,
+        firstRail: 8, railChance: 0.19, railTravel: 28, railPeriod: 3.9, railWidth: 105 }),
+    normal: Object.freeze({ lampEvery: 8, lampRadius: 106, chargeEvery: 6, throwCost: 5, passiveCost: 1,
+        firstRail: 4, railChance: 0.46, railTravel: 46, railPeriod: 2.9, railWidth: 75 }),
+    hard: Object.freeze({ lampEvery: 11, lampRadius: 83, chargeEvery: 12, throwCost: 6, passiveCost: 2,
+        firstRail: 4, railChance: 0.72, railTravel: 58, railPeriod: 2.35, railWidth: 60 }),
 });
 export const isDifficulty = value => Object.prototype.hasOwnProperty.call(DIFFICULTIES, value);
 export const difficultyOf = value => isDifficulty(value) ? value : "normal";
@@ -32,24 +36,50 @@ function noise(index, salt, seed) {
     return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 
-export function nextLedge(previous, seed) {
+export function nextLedge(previous, seed, difficulty = "normal") {
     const level = previous.level + 1;
     if (level <= opening.length) return { level, ...opening[level - 1] };
+    const balance = DIFFICULTIES[difficultyOf(difficulty)];
     const tier = Math.min(1, level / 75);
-    const width = Math.round(137 - tier * 43 + noise(level, 8, seed) * 34);
     const rise = Math.round(62 + tier * 10 + noise(level, 17, seed) * 22);
-    // High jumps give the scout less time to travel sideways before touching down.
-    const reach = rise >= 86 ? 85 : 106;
-    const left = Math.max(LEFT + width / 2, previous.x - reach);
-    const right = Math.min(RIGHT - width / 2, previous.x + reach);
-    const x = Math.round(left + (right - left) * noise(level, 27, seed));
     const locked = level % 6 === 3 || (level >= 36 && level % 6 === 0);
-    return { level, x, y: previous.y + rise, width, locked, style: Math.floor(noise(level, 91, seed) * 4) };
+    const charger = balance.chargeEvery > 0 && level % balance.chargeEvery === 0;
+    const rail = !locked && !charger && !previous.motion && level >= balance.firstRail &&
+        (level === balance.firstRail || noise(level, 152, seed) < balance.railChance);
+    const travel = rail ? Math.round(balance.railTravel * (0.8 + 0.2 * tier)) : 0;
+    const width = rail ? Math.round(balance.railWidth + (1 - tier) * 10 + noise(level, 8, seed) * 14) :
+        Math.round(137 - tier * 43 + noise(level, 8, seed) * 34);
+    // Leave room for the worst lateral position, not only the rail's midpoint.
+    const reach = (rise >= 86 ? 88 : 106) - travel - (previous.motion?.travel ?? 0);
+    const from = previous.motion?.center ?? previous.x;
+    const low = LEFT + width / 2 + travel;
+    const high = RIGHT - width / 2 - travel;
+    const left = clamp(from - reach, low, high);
+    const right = clamp(from + reach, low, high);
+    const center = Math.round(left + (right - left) * noise(level, 27, seed));
+    const motion = rail ? { center, travel, phase: noise(level, 211, seed) * 2 * Math.PI,
+        period: balance.railPeriod * (1 - tier * 0.12) } : null;
+    const ledge = { level, x: center, y: previous.y + rise, width, locked, motion, style: Math.floor(noise(level, 91, seed) * 4) };
+    ledge.x = ledgeX(ledge, 0);
+    return ledge;
+}
+
+function ledgeX(ledge, tick) {
+    const m = ledge.motion;
+    return m ? m.center + m.travel * Math.sin(m.phase + tick * STEP * 2 * Math.PI / m.period) : ledge.x;
+}
+
+export function normalizeSettings(data) {
+    return {
+        volume: Number.isInteger(data?.volume) && data.volume >= 0 && data.volume <= 100 ? data.volume : DEFAULT_SETTINGS.volume,
+        reduceMotion: data?.reduceMotion === true,
+        hints: data?.hints !== false,
+    };
 }
 
 export function recordStore(storage) {
     const memory = { easy: 0, normal: 0, hard: 0 };
-    let difficulty = null;
+    let settings = { ...DEFAULT_SETTINGS };
     let persistent = true;
     const keyOf = mode => mode === "easy" ? BEST_KEY : `${BEST_KEY}.${mode}`;
     function read(mode = "easy") {
@@ -80,17 +110,19 @@ export function recordStore(storage) {
             }
             return memory[mode];
         },
-        readDifficulty() {
+        readSettings() {
             try {
-                const stored = storage().getItem(MODE_KEY);
-                difficulty = isDifficulty(stored) ? stored : null;
+                const data = storage().getItem(SETTINGS_KEY);
+                try { settings = normalizeSettings(JSON.parse(data)); }
+                catch { settings = { ...DEFAULT_SETTINGS }; }
+            } catch {
+                persistent = false;
             }
-            catch { persistent = false; }
-            return difficulty;
+            return { ...settings };
         },
-        saveDifficulty(mode) {
-            difficulty = difficultyOf(mode);
-            try { storage().setItem(MODE_KEY, difficulty); }
+        saveSettings(next) {
+            settings = normalizeSettings(next);
+            try { storage().setItem(SETTINGS_KEY, JSON.stringify(settings)); }
             catch { persistent = false; }
         },
         get persistent() { return persistent; },
@@ -117,7 +149,7 @@ function onDeck(x, p, margin = 0) {
     return Math.abs(x - p.x) < p.width / 2 + margin;
 }
 
-function tubeStep(tube, platforms, powersSocket) {
+function tubeStep(tube, platforms, powersSocket, tick) {
     const fromX = tube.x;
     const fromY = tube.y;
     tube.vy -= TUBE_GRAVITY * STEP;
@@ -130,8 +162,11 @@ function tubeStep(tube, platforms, powersSocket) {
         }
         const top = p.y + 4;
         if (tube.vy < 0 && fromY >= top && tube.y <= top) {
-            const x = fromX + (tube.x - fromX) * ((fromY - top) / (fromY - tube.y));
-            if (onDeck(x, p, 3)) return { platform: p, kind: "deck" };
+            const fraction = (fromY - top) / (fromY - tube.y);
+            const x = fromX + (tube.x - fromX) * fraction;
+            if (Math.abs(x - ledgeX(p, tick - 1 + fraction)) < p.width / 2 + 3) {
+                return { platform: p, kind: "deck" };
+            }
         }
     }
     return null;
@@ -146,6 +181,7 @@ export class Climb {
         this.balance = DIFFICULTIES[this.difficulty];
         this.charge = 100;
         this.drainTicks = 0;
+        this.ticks = 0;
         const floor = { level: 0, x: 192, y: 0, width: 202, locked: false, style: 0 };
         this.platforms = [floor];
         this.player = { x: 192, y: 0, vx: 0, vy: 0, face: 1, grounded: floor, coyote: 0, buffer: 0 };
@@ -159,7 +195,11 @@ export class Climb {
     fill() {
         const current = this.highest.level;
         while (this.platforms[0].level < current - 5) this.platforms.shift();
-        while (this.platforms.at(-1).level < current + 9) this.platforms.push(nextLedge(this.platforms.at(-1), this.seed));
+        while (this.platforms.at(-1).level < current + 9) {
+            const ledge = nextLedge(this.platforms.at(-1), this.seed, this.difficulty);
+            ledge.x = ledgeX(ledge, this.ticks);
+            this.platforms.push(ledge);
+        }
     }
 
     get score() { return this.highest.level; }
@@ -236,7 +276,7 @@ export class Climb {
         const points = [];
         for (let i = 0; i < 144; i++) {
             if (i % 7 === 0) points.push({ x: tube.x, y: tube.y });
-            const hit = tubeStep(tube, this.platforms, powersSocket);
+            const hit = tubeStep(tube, this.platforms, powersSocket, this.ticks + i + 1);
             if (hit) {
                 points.push({ x: tube.x, y: tube.y });
                 return { points, hit };
@@ -245,11 +285,20 @@ export class Climb {
         return { points, hit: null };
     }
 
-    tick(move, aiming = false) {
+    tick(move, aiming = false, active = true) {
         if (this.dead) return;
         const p = this.player;
+        this.ticks++;
+        for (const ledge of this.platforms) {
+            if (!ledge.motion) continue;
+            const next = ledgeX(ledge, this.ticks);
+            const travel = next - ledge.x;
+            if (p.grounded === ledge) p.x = clamp(p.x + travel, LEFT, RIGHT);
+            if (this.tube.state === "resting" && this.tube.support === ledge) this.tube.x += travel;
+            ledge.x = next;
+        }
         const onCharger = p.grounded && this.hasCharger(p.grounded) && this.tube.state === "held";
-        if (!aiming && !onCharger && this.hasPower && !this.hasInfiniteCharge && ++this.drainTicks >= 15 / STEP) {
+        if (active && !aiming && !onCharger && this.hasPower && !this.hasInfiniteCharge && ++this.drainTicks >= 15 / STEP) {
             this.drainTicks = 0;
             this.charge = Math.max(0, this.charge - this.balance.passiveCost);
         }
@@ -276,11 +325,13 @@ export class Climb {
                 for (let i = this.platforms.length - 1; i >= 0; i--) {
                     const ledge = this.platforms[i];
                     if (ledge.locked || fromY < ledge.y || p.y > ledge.y) continue;
-                    const x = fromX + (p.x - fromX) * ((fromY - ledge.y) / (fromY - p.y));
-                    if (!onDeck(x, ledge, HALF * 0.65)) continue;
+                    const fraction = (fromY - ledge.y) / (fromY - p.y);
+                    const x = fromX + (p.x - fromX) * fraction;
+                    if (Math.abs(x - ledgeX(ledge, this.ticks - 1 + fraction)) >= ledge.width / 2 + HALF * 0.65) continue;
                     p.grounded = ledge;
                     p.y = ledge.y;
                     p.vy = 0;
+                    if (ledge.motion) this.events.push("rail");
                     if (ledge.level > this.score) {
                         this.highest = ledge;
                         this.events.push("score");
@@ -296,7 +347,7 @@ export class Climb {
         if (tool.state === "held") {
             Object.assign(tool, this.hand());
         } else if (tool.state === "flying") {
-            const hit = tubeStep(tool, this.platforms, this.hasPower);
+            const hit = tubeStep(tool, this.platforms, this.hasPower, this.ticks);
             if (hit?.kind === "socket") {
                 hit.platform.locked = false;
                 tool.x = hit.platform.x;
@@ -308,7 +359,10 @@ export class Climb {
                 tool.vy *= -0.32;
                 tool.vx *= 0.6;
                 this.events.push("hit");
-                if (tool.vy < 53) tool.state = "resting";
+                if (tool.vy < 53) {
+                    tool.state = "resting";
+                    tool.support = hit.platform;
+                }
             }
         } else if (tool.state === "returning") {
             const hand = this.hand();
