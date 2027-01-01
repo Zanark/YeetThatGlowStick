@@ -74,7 +74,7 @@ test("short pulls do not throw; the guide predicts the same first socket catch",
 });
 
 test("the seeded route can be climbed indefinitely without unbounded level retention", () => {
-    const run = new Climb();
+    const run = new Climb("normal", 0x59e7a00d);
     for (let i = 1; i <= 250; i++) {
         const p = run.target;
         if (p.locked) {
@@ -96,7 +96,7 @@ test("the seeded route can be climbed indefinitely without unbounded level reten
         assert.ok(run.platforms.length <= 15);
     }
     const last = run.target;
-    assert.deepEqual(nextLedge(run.highest).width, last.width);
+    assert.equal(nextLedge(run.highest, run.seed).width, last.width);
 });
 
 test("recalling a nearby glowstick puts it in hand without waiting for a tick", () => {
@@ -109,22 +109,73 @@ test("recalling a nearby glowstick puts it in hand without waiting for a tick", 
 });
 
 test("tap steering reaches ledges in both directions through the difficulty cap", () => {
-    const run = new Climb();
-    for (let level = 1; level <= 100; level++) {
-        const target = run.target;
-        if (target.locked) {
-            run.quickToss();
-            tick(run, 0, 140);
-            run.retrieve();
-            tick(run, 0, 100);
+    for (const mode of ["easy", "normal", "hard"]) {
+        for (const seed of [0, 1, 2, 0x59e7a00d, 0xffffffff]) {
+            const run = new Climb(mode, seed);
+            for (let level = 1; level <= 120; level++) {
+                const target = run.target;
+                if (target.locked) {
+                    run.quickToss();
+                    tick(run, 0, 140);
+                    run.retrieve();
+                    tick(run, 0, 100);
+                }
+                run.jump();
+                for (let i = 0; i < 120 && run.score < level; i++) {
+                    tick(run, run.player.grounded ? 0 : hopDirection(run.player, target.x));
+                }
+                assert.equal(run.score, level, `${mode}, seed ${seed}: ledge ${level}`);
+                tick(run, 0, 24);
+            }
         }
-        run.jump();
-        for (let i = 0; i < 120 && run.score < level; i++) {
-            tick(run, run.player.grounded ? 0 : hopDirection(run.player, target.x));
-        }
-        assert.equal(run.score, level, `could not tap-jump to ledge ${level}`);
-        tick(run, 0, 24);
     }
+});
+
+test("fresh routes vary height, width and side beyond the opening gate", () => {
+    const run = new Climb("easy", 10);
+    const first = run.platforms.map(({ x, y, width }) => [x, y, width]);
+    run.restart("easy", 17);
+    const second = run.platforms.map(({ x, y, width }) => [x, y, width]);
+    assert.deepEqual(first.slice(0, 4), second.slice(0, 4));
+    for (const axis of [0, 1, 2]) {
+        assert.notDeepEqual(first.slice(4).map(p => p[axis]), second.slice(4).map(p => p[axis]));
+    }
+});
+
+test("difficulty changes light and charger density and never drains Easy", () => {
+    const runs = ["easy", "normal", "hard"].map(mode => new Climb(mode));
+    const lamps = runs.map(run => Array.from({ length: 61 }, (_, level) => level)
+        .filter(level => run.hasLamp({ level })).length);
+    assert.ok(lamps[0] > lamps[1] && lamps[1] > lamps[2]);
+    assert.deepEqual(Array.from({ length: 17 }, (_, level) => level).filter(level => runs[0].hasLamp({ level })), [5, 10, 15]);
+    assert.ok(runs[1].hasCharger({ level: 6 }));
+    assert.ok(!runs[2].hasCharger({ level: 6 }) && runs[2].hasCharger({ level: 12 }));
+    for (const run of runs) {
+        run.quickToss();
+        for (let i = 0; i < 1800; i++) run.tick(0, true);
+    }
+    assert.deepEqual(runs.map(run => run.charge), [100, 95, 94]);
+    for (const run of runs) tick(run, 0, 1800);
+    assert.deepEqual(runs.map(run => run.charge), [100, 94, 92]);
+    for (const run of runs) {
+        run.retrieve();
+        tick(run, 0, 170);
+        assert.equal(run.charge, 100, "returning with the stick to the start charger");
+    }
+});
+
+test("a powerless throw cannot open the socket even on the exact catch trajectory", () => {
+    const run = new Climb("hard");
+    for (let i = 0; i < 2; i++) {
+        run.jump();
+        tick(run, 0, 90);
+    }
+    const target = run.target;
+    run.charge = 6;
+    run.quickToss();
+    tick(run, 0, 140);
+    assert.equal(run.charge, 0);
+    assert.equal(target.locked, true);
 });
 
 test("a missed ledge can end a run, and restart resets the tool and course", () => {
@@ -150,6 +201,13 @@ test("personal best survives a new store, never decreases, and falls back withou
     assert.equal(records.read(), 4);
     values.set(BEST_KEY, "18");
     assert.equal(records.save(9), 18);
+    assert.equal(records.save(10, "normal"), 10);
+    assert.equal(records.read("hard"), 0);
+    records.saveDifficulty("hard");
+    records = recordStore(access);
+    assert.equal(records.read("easy"), 18);
+    assert.equal(records.read("normal"), 10);
+    assert.equal(records.readDifficulty(), "hard");
     const blocked = recordStore(() => { throw new Error("disabled"); });
     assert.equal(blocked.save(6), 6);
     assert.equal(blocked.save(3), 6);

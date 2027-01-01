@@ -1,4 +1,4 @@
-import { WIDTH } from "./engine.mjs";
+import { DIFFICULTIES, WIDTH } from "./engine.mjs";
 
 const trim = ["#79d9b6", "#cac2ed", "#e99973", "#99cdf5"];
 const stone = ["#54706b", "#67648a", "#8a685c", "#567998"];
@@ -26,13 +26,13 @@ export function view(canvas, invalidate = () => {}) {
     let pullY = 1;
     let layoutDirty = true;
 
-    function makeLight(radius) {
+    function makeLight(radius, strength = 1) {
         const sprite = document.createElement("canvas");
         sprite.width = sprite.height = radius * 2;
         const ctx = sprite.getContext("2d");
         const hue = ctx.createRadialGradient(radius, radius, 0, radius, radius, radius);
-        hue.addColorStop(0, "rgba(0,0,0,.99)");
-        hue.addColorStop(0.42, "rgba(0,0,0,.69)");
+        hue.addColorStop(0, `rgba(0,0,0,${0.99 * strength})`);
+        hue.addColorStop(0.42, `rgba(0,0,0,${0.69 * strength})`);
         hue.addColorStop(1, "rgba(0,0,0,0)");
         ctx.fillStyle = hue;
         ctx.fillRect(0, 0, sprite.width, sprite.height);
@@ -41,6 +41,8 @@ export function view(canvas, invalidate = () => {}) {
 
     const heldLight = makeLight(145);
     const thrownLight = makeLight(183);
+    const routeLights = Object.fromEntries(Object.entries(DIFFICULTIES)
+        .map(([key, balance]) => [key, makeLight(balance.lampRadius, 0.78)]));
     const tubeSprite = document.createElement("canvas");
     tubeSprite.width = 60;
     tubeSprite.height = 48;
@@ -122,18 +124,18 @@ export function view(canvas, invalidate = () => {}) {
         context.drawImage(masonry, 0, masonry.height - height - (Math.round(bottom) - base), WIDTH, height, 0, 0, WIDTH, height);
     }
 
-    function deck(p) {
+    function deck(p, charger) {
         const y = Math.round(screen(p.y)) - 24;
         if (y < -48 || y > height) return;
         let cached = deckSprites.get(p);
         if (!cached || cached.locked !== p.locked) {
-            cached = { locked: p.locked, image: paintDeck(p) };
+            cached = { locked: p.locked, image: paintDeck(p, charger) };
             deckSprites.set(p, cached);
         }
         context.drawImage(cached.image, Math.round(p.x - p.width / 2), y);
     }
 
-    function paintDeck(p) {
+    function paintDeck(p, charger) {
         const image = document.createElement("canvas");
         image.width = p.width;
         image.height = 48;
@@ -166,6 +168,15 @@ export function view(canvas, invalidate = () => {}) {
             }
             line(ctx, 0, y + 2, 2, 8, color);
             line(ctx, w - 2, y + 2, 2, 8, color);
+            line(ctx, 0, y, w, 2, "#f4f6f8");
+            line(ctx, 0, y + 2, 2, 4, "#f4f6f8");
+            line(ctx, w - 2, y + 2, 2, 4, "#f4f6f8");
+            if (charger) {
+                line(ctx, center - 8, y - 15, 16, 12, "#152d28");
+                line(ctx, center - 6, y - 14, 12, 2, "#83ebae");
+                line(ctx, center - 1, y - 12, 3, 6, "#b7ffd0");
+                line(ctx, center - 3, y - 10, 7, 2, "#b7ffd0");
+            }
         }
         return image;
     }
@@ -191,16 +202,40 @@ export function view(canvas, invalidate = () => {}) {
         }
     }
 
+    function lampPoint(p) {
+        return [Math.round(p.x + Math.min(p.width * 0.35, 45) * (p.level % 2 ? 1 : -1)),
+            Math.round(screen(p.y + 35))];
+    }
+
     function overlayLight(g) {
         const tool = g.tube;
-        const light = tool.state === "held" ? heldLight : thrownLight;
+        const stickLight = tool.state === "held" ? heldLight : thrownLight;
+        const lamp = routeLights[g.difficulty];
+        const radius = lamp.width * 0.5;
         const y = screen(tool.y);
         darkness.globalCompositeOperation = "copy";
         darkness.fillStyle = "#010407";
         darkness.fillRect(0, 0, WIDTH, height);
         darkness.globalCompositeOperation = "destination-out";
-        darkness.drawImage(light, tool.x - light.width / 2, y - light.height / 2);
+        for (const p of g.platforms) {
+            if (!g.hasLamp(p)) continue;
+            const [x, row] = lampPoint(p);
+            if (row >= -radius && row <= height + radius) darkness.drawImage(lamp, x - radius, row - radius);
+        }
+        if (g.hasPower) {
+            const size = stickLight.width * (0.75 + g.charge * 0.0025);
+            darkness.drawImage(stickLight, tool.x - size / 2, y - size / 2, size, size);
+        }
         context.drawImage(mask, 0, 0);
+        for (const p of g.platforms) {
+            if (!g.hasLamp(p)) continue;
+            const [x, row] = lampPoint(p);
+            if (row >= -5 && row < height + 5) {
+                line(context, x - 7, row - 4, 14, 8, "#47392e");
+                line(context, x - 5, row - 1, 10, 3, "#ffe3ab");
+            }
+        }
+        if (!g.hasPower) return;
         context.save();
         context.translate(tool.x, y);
         context.rotate(tool.state === "flying" ? -Math.atan2(tool.vy, tool.vx) : tool.state === "held" ? -0.95 * g.player.face : 0);
@@ -217,7 +252,7 @@ export function view(canvas, invalidate = () => {}) {
         bottom = instant || g.score === 0 || Math.abs(desired - bottom) < 0.25 ? desired :
             bottom + (desired - bottom) * Math.min(1, dt * 10);
         bricks();
-        for (const p of g.platforms) deck(p);
+        for (const p of g.platforms) deck(p, g.hasCharger(p));
         scout(g, preview !== null, time);
         overlayLight(g);
         if (preview) {

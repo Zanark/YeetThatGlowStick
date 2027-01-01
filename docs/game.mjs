@@ -1,11 +1,11 @@
-import { BEST_KEY, Climb, STEP, hopDirection, pullVelocity, recordStore } from "./engine.mjs";
+import { Climb, STEP, hopDirection, isDifficulty, pullVelocity } from "./engine.mjs";
 import { view } from "./view.mjs";
 
 const jumpKeys = new Set(["Space", "KeyW", "ArrowUp"]);
 const leftKeys = ["ArrowLeft", "KeyA"];
 const rightKeys = ["ArrowRight", "KeyD"];
 const moveKeys = new Set([...leftKeys, ...rightKeys]);
-const notes = { jump: [191, 285], toss: [411, 218], unlock: [365, 665], score: [292, 418], hit: [158, 89], fall: [224, 58] };
+const notes = { jump: [191, 285], toss: [411, 218], unlock: [365, 665], score: [292, 418], hit: [158, 89], fall: [224, 58], recharge: [440, 770] };
 
 export async function startGame(host) {
     const byId = id => document.getElementById(id);
@@ -15,13 +15,15 @@ export async function startGame(host) {
     const bestReadout = byId("best-readout");
     const scoreReadout = byId("score-readout");
     const bestOutput = byId("best");
+    const chargeOutput = byId("charge");
+    const difficulty = byId("difficulty");
     const storage = byId("storage");
     const tip = byId("tip");
     const overlay = byId("overlay");
     const records = host.records;
     const inPlayables = Boolean(host.load);
     const keys = new Set();
-    let mode = "climb";
+    let mode = "select";
     let gesture = null;
     let hopTarget = null;
     let preview = null;
@@ -39,12 +41,19 @@ export async function startGame(host) {
     let hostPaused = false;
     let started = false;
     let best = 0;
+    let priorCharge = -1;
     let personalRecord = false;
     let audio;
     let master;
     let sound = host.soundEnabled();
     let noticeTimer;
     const run = new Climb();
+    const changeMode = document.createElement("button");
+    changeMode.className = "change-mode";
+    changeMode.type = "button";
+    changeMode.textContent = "Difficulty";
+    changeMode.hidden = true;
+    overlay.append(changeMode);
     const drawing = view(canvas, () => {
         aimDirty = true;
         redraw();
@@ -97,8 +106,17 @@ export async function startGame(host) {
         }
     }
 
+    function showCharge() {
+        byId("charge-readout").hidden = run.hasInfiniteCharge || mode === "select";
+        if (priorCharge === run.charge) return;
+        priorCharge = run.charge;
+        chargeOutput.value = `${run.charge}%`;
+        chargeOutput.toggleAttribute("data-low", run.charge <= 20);
+    }
+
     function updateHint() {
-        tip.textContent = !inputHinted ? "Tap a ledge to jump. Pull back to throw." :
+        tip.textContent = !run.canPowerSocket && run.target.locked ? "Low power. Land on a green charger or retry." :
+            !inputHinted ? "Tap a ledge to jump. Pull back to throw." :
             run.target.locked && !lockHinted ? "Tap the amber lock or throw into it." :
             lockHinted && !recallHinted && run.tube.state !== "held" ? "Drag to recall your light." : "";
     }
@@ -114,8 +132,11 @@ export async function startGame(host) {
     function setMode(next) {
         mode = next;
         clearInput();
-        overlay.hidden = next === "climb";
-        tip.hidden = !overlay.hidden;
+        difficulty.hidden = next !== "select";
+        overlay.hidden = next === "climb" || next === "select";
+        tip.hidden = next !== "climb";
+        changeMode.hidden = next !== "over" && next !== "pause";
+        showCharge();
         if (!overlay.hidden) {
             const fell = next === "over";
             byId("overlay-title").textContent = fell ? (personalRecord ? "New best" : "Run over") : "Paused";
@@ -126,12 +147,13 @@ export async function startGame(host) {
         redraw();
     }
 
-    function restart() {
-        run.restart();
+    function restart(selected = run.difficulty) {
+        run.restart(selected);
         personalRecord = false;
-        best = records.read();
+        best = records.read(run.difficulty);
         snap = true;
         setMode("climb");
+        showCharge();
         updateHint();
     }
 
@@ -196,7 +218,7 @@ export async function startGame(host) {
         if (moving(direction())) {
             accumulator += dt;
             while (accumulator >= STEP && !run.dead) {
-                run.tick(direction());
+                run.tick(direction(), gesture?.dragged);
                 if (run.player.grounded && run.player.buffer <= 0) hopTarget = null;
                 accumulator -= STEP;
                 animation += STEP;
@@ -206,8 +228,8 @@ export async function startGame(host) {
         for (const event of run.events) {
             cue(event);
             if (event === "score") {
-                const earlierBest = records.read();
-                best = records.save(run.score);
+                const earlierBest = records.read(run.difficulty);
+                best = records.save(run.score, run.difficulty);
                 personalRecord ||= best > earlierBest;
                 showScore();
             }
@@ -215,7 +237,11 @@ export async function startGame(host) {
             if (event === "unlock" || event === "score") updateHint();
         }
         run.events.length = 0;
-        if (run.dead && mode !== "over") setMode("over");
+        if (priorCharge !== run.charge) {
+            showCharge();
+            updateHint();
+        }
+        if (run.dead && mode === "climb") setMode("over");
         if (needsPaint || cameraMoving && mode === "climb") {
             if (aimDirty) {
                 const aim = aimVelocity();
@@ -229,11 +255,14 @@ export async function startGame(host) {
     }
 
     function tap(x, y) {
+        if (mode === "select") return;
         if (mode === "over") {
+            canvas.focus({ preventScroll: true });
             restart();
             return;
         }
         if (mode === "pause") {
+            canvas.focus({ preventScroll: true });
             setMode("climb");
             return;
         }
@@ -247,7 +276,7 @@ export async function startGame(host) {
     }
 
     canvas.addEventListener("pointerdown", event => {
-        if (hostPaused || event.button !== 0 || gesture) return;
+        if (hostPaused || mode === "select" || event.button !== 0 || gesture) return;
         event.preventDefault();
         wakeSound();
         canvas.setPointerCapture(event.pointerId);
@@ -303,9 +332,28 @@ export async function startGame(host) {
             if (!event.repeat) trigger();
         });
     }
+    function chooseDifficulty() {
+        if (hostPaused || mode !== "over" && mode !== "pause") return;
+        setMode("select");
+        if (matchMedia("(pointer: fine)").matches) difficulty.querySelector(`[value="${run.difficulty}"]`).focus();
+    }
+    changeMode.addEventListener("click", chooseDifficulty);
+    overlay.addEventListener("click", event => {
+        if (hostPaused || event.target === changeMode) return;
+        if (mode === "over" || mode === "pause") tap(event.clientX, event.clientY);
+    });
+    for (const button of difficulty.querySelectorAll("button")) {
+        button.addEventListener("click", () => {
+            if (hostPaused || mode !== "select" || !isDifficulty(button.value)) return;
+            records.saveDifficulty(button.value);
+            wakeSound();
+            restart(button.value);
+            canvas.focus({ preventScroll: true });
+        });
+    }
     if (!inPlayables) {
         bindReadout(scoreReadout, "Pause or resume", () => {
-            if (mode !== "over") setMode(mode === "climb" ? "pause" : "climb");
+            if (mode === "climb" || mode === "pause") setMode(mode === "climb" ? "pause" : "climb");
         });
         const notice = byId("notice");
         bindReadout(bestReadout, "Toggle sound", () => {
@@ -326,6 +374,7 @@ export async function startGame(host) {
     addEventListener("keydown", event => {
         const { code, repeat } = event;
         if (hostPaused || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+        if (mode === "select" || event.target instanceof HTMLButtonElement) return;
         if (jumpKeys.has(code) || moveKeys.has(code)) event.preventDefault();
         if (moveKeys.has(code) && mode === "climb") {
             if (!repeat) wakeSound();
@@ -334,7 +383,9 @@ export async function startGame(host) {
             redraw();
         }
         if (repeat) return;
-        if (code === "KeyR" || (mode === "over" && (jumpKeys.has(code) || code === "Enter"))) {
+        if ((mode === "over" || mode === "pause") && code === "KeyD") {
+            chooseDifficulty();
+        } else if (code === "KeyR" || (mode === "over" && (jumpKeys.has(code) || code === "Enter"))) {
             restart();
         } else if (code === "Escape" || !inPlayables && code === "KeyP") {
             if (gesture) {
@@ -384,14 +435,16 @@ export async function startGame(host) {
             if (mode === "climb") setMode("pause");
         },
         readBest() {
-            best = records.read();
+            best = records.read(run.difficulty);
             showScore();
         },
     });
     if (inPlayables) await Promise.all([drawing.ready, host.load()]);
     while (hostPaused) await host.whenActive();
-    best = records.read();
-    showScore();
+    const savedMode = records.readDifficulty();
+    run.restart(savedMode);
+    best = records.read(run.difficulty);
+    setMode(savedMode ? "climb" : "select");
     updateHint();
     cameraMoving = drawing.draw(run, null, animation, 0, true);
     needsPaint = aimDirty = snap = false;
@@ -403,6 +456,8 @@ export async function startGame(host) {
 }
 
 // Browser and Android entry; excluded from the YouTube build.
+import { BEST_KEY, recordStore } from "./engine.mjs";
+
 startGame({
     records: recordStore(() => window.localStorage),
     soundEnabled: () => false,
@@ -412,7 +467,7 @@ startGame({
             if (document.hidden) client.blur();
         });
         addEventListener("storage", event => {
-            if (event.key === BEST_KEY) client.readBest();
+            if (event.key === null || event.key === BEST_KEY || event.key.startsWith(`${BEST_KEY}.`)) client.readBest();
         });
     },
 });

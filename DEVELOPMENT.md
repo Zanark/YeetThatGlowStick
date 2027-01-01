@@ -20,7 +20,8 @@ physical catch, and cover scoring, restart and local/cloud save failures.
 
 ### The climb
 
-The same course is generated from the ledge number each run. Rise and horizontal shifts are
+The first two jumps and the introductory lock are fixed. Beyond that, each run gets a
+new seeded course with varied heights, widths, and sides. Rise and horizontal shifts are
 bounded while landing widths narrow up to the difficulty cap. The physics solver uses a
 120 Hz fixed step. It counts a ledge only on downward contact, not by height in midair.
 Only the last five and next nine ledges are kept around the high point. The stick can be
@@ -32,8 +33,19 @@ and `game.mjs` handles inputs, pause, sound and pacing. Original game art in `do
 contains eight scout walk frames, four action poses and four ledge textures. The shaft, UI
 and sound cues are procedural; there are no campaign voice or music assets in the payload.
 Touch and mouse use the same pointer controls: tap a destination to steer a jump, pull back
-to aim a throw, and drag again to recall. The HUD only keeps ledges and best on screen after
-the opening hints. Keyboard controls and the existing saves still work.
+to aim a throw, and drag again to recall. In play the HUD has only ledges, best and (where
+charge is limited) a small percentage. Difficulty controls appear only outside active play.
+The previous unlimited-charge record is kept under Easy, separate from Normal and Hard.
+
+| Difficulty | Route lamps | Glowstick | Chargers |
+| --- | --- | --- | --- |
+| Easy | Every 5 ledges | No drain | Not needed |
+| Normal | Every 8 ledges | 5% per throw, 1% per 15 active seconds | Every 6 ledges |
+| Hard | Every 11 ledges | 6% per throw, 2% per 15 active seconds | Every 12 ledges |
+
+Idle, aim and pause don't consume charge; landing with the stick (or recalling it there)
+refills a green charger. A powered throw is still required to open a lock. The white contact
+edge uses the platform's lighting: it appears only on landable surfaces within light.
 
 The renderer caches masonry courses, ledge art, light masks and the glowstick bloom. The
 120 Hz simulation still advances during motion, but the animation loop parks when the scene

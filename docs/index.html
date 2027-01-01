@@ -20,6 +20,7 @@
     </canvas>
     <section class="hud" aria-label="Scores">
       <div id="score-readout"><span>LEDGES</span><output id="score" aria-label="Ledges climbed">0</output></div>
+      <div id="charge-readout" hidden><span>CHARGE</span><output id="charge" aria-label="Glowstick charge">100%</output></div>
       <div id="best-readout"><span>BEST</span><output id="best" aria-label="Personal best">0</output></div>
     </section>
     <p class="tip" id="tip">Tap ahead to jump. Pull back to throw.</p>
@@ -29,7 +30,16 @@
       <h2 id="overlay-title">Paused</h2>
       <p id="summary"></p>
     </section>
-    <p class="sr-only" id="controls">Tap or click a landing spot to jump toward it. Pull back and release to throw, or tap an amber lock. Drag again to recall. A and D move, Space jumps, X throws, E recalls. Press R to restart.</p>
+    <section class="difficulty" id="difficulty" aria-labelledby="difficulty-title" hidden>
+      <h2 id="difficulty-title">Choose difficulty</h2>
+      <div class="choices">
+        <button value="easy"><strong>Easy</strong><small>Lots of lamps<br>Unlimited charge</small></button>
+        <button value="normal"><strong>Normal</strong><small>Some lamps<br>Regular chargers</small></button>
+        <button value="hard"><strong>Hard</strong><small>Few lamps<br>Scarce chargers</small></button>
+      </div>
+      <p id="difficulty-help">Your personal best is saved separately for each mode.</p>
+    </section>
+    <p class="sr-only" id="controls">Tap or click a landing spot to jump toward it. Pull back and release to throw, or tap an amber lock. Drag again to recall. Green chargers refill the held stick when you land. A and D move, Space jumps, X throws, E recalls. Press D in the retry screen to choose difficulty.</p>
     <noscript>Enable JavaScript to play Endless.</noscript>
   </main>
 </body>

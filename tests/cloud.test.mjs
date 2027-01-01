@@ -30,8 +30,8 @@ test("cloud saves understand older scores, ignore invalid data and never write b
     await loaded;
     assert.equal(records.read(), 12);
     assert.deepEqual(writes, []);
-    records.save(13);
-    assert.deepEqual(writes, [{ version: 1, best: 13 }]);
+    records.save(13, "easy");
+    assert.deepEqual(writes, [{ version: 2, scores: { easy: 13, normal: 0, hard: 0 }, difficulty: null }]);
 });
 
 test("rapid records coalesce without writes during a host pause", async () => {
@@ -41,7 +41,7 @@ test("rapid records coalesce without writes during a host pause", async () => {
     const records = cloudRecord({
         loadData: async () => "",
         saveData(data) {
-            writes.push(JSON.parse(data).best);
+            writes.push(JSON.parse(data).scores.easy);
             return writes.length === 1 ? ongoing.promise : Promise.resolve();
         },
     }, () => changed.push("sync"));
@@ -58,6 +58,26 @@ test("rapid records coalesce without writes during a host pause", async () => {
     await turn();
     assert.deepEqual(writes, [1, 3]);
     assert.equal(records.persistent, true);
+});
+
+test("cloud mode and separate records survive reload without reducing a legacy best", async () => {
+    let stored = '{"version":1,"best":19}';
+    const game = {
+        loadData: async () => stored,
+        saveData: async data => { stored = data; },
+    };
+    let records = cloudRecord(game);
+    await records.load();
+    assert.equal(records.read("easy"), 19);
+    assert.equal(records.read("hard"), 0);
+    records.saveDifficulty("hard");
+    records.save(6, "hard");
+    records.save(4, "normal");
+    await turn();
+    records = cloudRecord(game);
+    await records.load();
+    assert.equal(records.readDifficulty(), "hard");
+    assert.deepEqual(["easy", "normal", "hard"].map(mode => records.read(mode)), [19, 4, 6]);
 });
 
 test("a failed read never authorizes a write; a failed write can retry at a pause", async () => {

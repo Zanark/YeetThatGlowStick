@@ -40,13 +40,13 @@ def write_zip(output: Path):
     )
     if not marker or "localStorage" in runtime or "visibilitychange" in runtime:
         raise ValueError("Expected an independent browser entry")
-    payload["game.mjs"] = (
-        runtime.replace(
-            "BEST_KEY, Climb, STEP, hopDirection, pullVelocity, recordStore",
-            "Climb, STEP, hopDirection, pullVelocity",
-        )
-        + "\n"
-    ).encode()
+    payload["game.mjs"] = (runtime + "\n").encode()
+    engine_source = b'"../docs/engine.mjs"'
+    if payload["cloud.mjs"].count(engine_source) != 1:
+        raise ValueError("Expected the cloud adapter's shared engine import")
+    payload["cloud.mjs"] = payload["cloud.mjs"].replace(
+        engine_source, b'"./engine.mjs"'
+    )
     html = payload["index.html"].decode()
     html = html.replace('<html lang="en">', '<html lang="en" data-playables>', 1)
     html = html.replace(
